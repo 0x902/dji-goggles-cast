@@ -15,6 +15,10 @@
     { key: 'bitrate_mbps', label: 'Bitrate', kind: 'select',
       info: 'Video data sent each second. Automatic selects the highest bitrate tested at the chosen frame rate.' },
     { key: 'show_cursor', label: 'Mouse pointer', kind: 'switch' },
+    { key: 'fill', label: 'Fill goggles', kind: 'switch', windows: true,
+      info: 'Crops the edges of screens that aren’t 16:9, such as 1920 × 1200, so the picture fills the goggles instead of showing black bars.' },
+    { key: 'auto_start', label: 'Start automatically', kind: 'switch',
+      info: 'Starts streaming when the goggles are plugged in, and tries again after you reconnect them. After you press Stop, it waits until you replug the goggles.' },
   ];
   // the other engine options keep their tested defaults
   const ADVANCED = [
@@ -143,7 +147,7 @@
       action = failed ? { ...action, label: 'Try again' } : { label: 'Stop', kind: 'stop', run: stop };
     } else if (live) {
       [headline, look] = [`Streaming to ${s.device ? s.device.model : 'the goggles'}`, 'streaming'];
-      subline = `1920 × 1080 at ${o.fps} fps and ${bitrate} Mbps.`;
+      subline = `1920 × 1080 at ${o.fps} fps and ${bitrate} Mbps${o.fill ? ', filled' : ''}.`;
       action = { label: 'Stop', kind: 'stop', run: stop };
     } else if (active(s)) {
       [headline, subline] = BUSY[phase] || ['Starting', ''];
@@ -151,6 +155,7 @@
       action = { label: 'Stop', kind: 'stop', run: stop };
     } else if (c.attached === false) {
       [headline, subline, look] = [GUIDE.cable[0], GUIDE.cable[1], 'unplugged'];
+      if (o.auto_start && s.onboarded) subline += ' Streaming starts by itself.';
       action.disabled = true;
     } else {
       // Virtual Flight cannot be detected before a stream starts, so say what to do instead of claiming readiness
@@ -307,7 +312,7 @@
     fill('bitrate_mbps', [null, ...rates.allowed],
       { '': `Automatic (${rates.auto} Mbps)`, ...Object.fromEntries(rates.allowed.map(r => [r, `${r} Mbps`])) }, o.bitrate_mbps);
     fill('capture', s.choices.capture, NAMES.capture, o.capture);
-    $('input', controls.show_cursor).checked = Boolean(o.show_cursor);
+    for (const key of ['show_cursor', 'fill', 'auto_start']) $('input', controls[key]).checked = Boolean(o[key]);
   }
 
   function render() {

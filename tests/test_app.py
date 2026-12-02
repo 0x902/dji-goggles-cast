@@ -46,6 +46,7 @@ class AppTests(unittest.TestCase):
         engine = type('Engine', (FakeEngine,), dict(events=events))
         app = Desktop(settings_path=self.settings_path, engine_factory=engine, check=check, identify=lambda: None)
         app._preflight = lambda: checks
+        app._app['auto_start'] = False  # tests that want it switch it on
         self.addCleanup(lambda: (app.stop(), app._thread and app._thread.join(5)))
         return app
 
@@ -180,6 +181,68 @@ class AppTests(unittest.TestCase):
             self.assertEqual(again.snapshot()['options']['display_index'], 0)
         self.settings_path.write_text('{"fps": 61}', encoding='utf-8')
         self.assertEqual(self.app()._options['fps'], 100)
+
+    def test_auto_start_waits_for_setup_and_respects_stop_until_replugged(self):
+        app = self.app(events=[dict(event='streaming')])
+        app._app['auto_start'] = True
+        self.assertEqual(app.snapshot()['phase'], 'idle')  # not before the guided setup is done
+        app.finish_setup()
+        app.snapshot()
+        self.wait_for(app, 'streaming')
+        app.stop()
+        app._thread.join(5)
+        self.assertEqual(app.snapshot()['phase'], 'idle')  # a Stop holds it off
+        unplugged = dict(READY, attached=False)
+        app._preflight = lambda: (setattr(app, '_held', False), setattr(app, '_detached', True), unplugged)[2]
+        self.assertEqual(app.snapshot()['phase'], 'idle')
+        app._preflight = lambda: READY
+        app.snapshot()
+        self.wait_for(app, 'streaming')  # plugging back in starts again
+
+    def test_unplugging_clears_an_error_so_auto_start_retries(self):
+        app = self.app(events=[dict(event='error', message='Goggles rejected 0b/1a: d6')])
+        app.finish_setup()
+        app.start()
+        app._thread.join(5)
+        self.assertEqual(app.snapshot()['phase'], 'error')
+        app._detached = True
+        self.assertEqual(app.snapshot()['phase'], 'idle')
+
+    def test_auto_start_option_persists(self):
+        app = self.app()
+        self.assertIn('must be a bool', app.set_options(dict(auto_start='yes'))['error'])
+        self.assertEqual(app.set_options(dict(auto_start=False, fill=True)), dict(ok=True))
+        again = Desktop(settings_path=self.settings_path, identify=lambda: None)
+        self.assertEqual((again._app['auto_start'], again._options['fill']), (False, True))
+        self.assertNotIn('auto_start', again._options)
+
+    def test_falls_back_to_a_working_ffmpeg_build(self):
+        first, second = Path(self.folder.name)/'main.exe', Path(self.folder.name)/'compat.exe'
+        tried = []
+
+        def check(settings):
+            tried.append(settings.ffmpeg)
+            return None if settings.ffmpeg == second else 'The NVIDIA encoder would not start'
+        app = self.app(events=[dict(event='streaming')], check=check)
+        app._ffmpegs, app._ffmpeg = [first, second], first
+        app.start()
+        self.wait_for(app, 'streaming')
+        self.assertEqual(tried, [first, second])
+        self.assertEqual((app._ffmpeg, app._ffmpegs), (second, [second, first]))  # remembered for next time
+        app.stop()
+        app._thread.join(5)
+        # when every build fails, the first problem is reported
+        app._ffmpegs = [first]
+        app._ffmpeg = first
+        app.start()
+        app._thread.join(5)
+        self.assertEqual(app.snapshot()['problem']['code'], 'encoder')
+
+    def test_fill_uses_the_chosen_display_size(self):
+        app = self.app()
+        app.snapshot()
+        app.set_options(dict(capture='gfxcapture', display_index=1, fill=True))
+        self.assertEqual(app._settings({}).source_size, (1920, 1080))
 
     @unittest.skipIf(sys.platform == 'darwin', 'Windows encoders')
     def test_amd_machines_default_to_amf(self):

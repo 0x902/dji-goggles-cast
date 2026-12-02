@@ -1,6 +1,6 @@
 """Desktop app backend: setup checks, saved options, and the stream engine behind the window."""
 import ctypes as C
-from dataclasses import fields
+from dataclasses import fields, replace
 from datetime import datetime
 import json
 import os
@@ -38,7 +38,9 @@ CAPTURES = (('screencapturekit',) if MAC else ('gfxcapture', 'ddagrab'))
 TESTED_BUILDS = {'DJI Goggles 2': {'Dec 24 2024': '01.11.00.00', 'Feb 26 2025': '01.12.00.00',
                                    'Aug 11 2026': '01.14.00.00'}}
 # every stream option the window can change
-OPTIONS = tuple(f.name for f in fields(CastSettings) if f.name not in ('dll', 'ffmpeg', 'capture_fps'))
+OPTIONS = tuple(f.name for f in fields(CastSettings) if f.name not in ('dll', 'ffmpeg', 'capture_fps', 'source_size'))
+# window options the app handles itself, with their defaults
+APP_OPTIONS = dict(auto_start=True)
 
 
 def data_dir():
@@ -49,11 +51,25 @@ def data_dir():
     return Path(os.environ.get('XDG_DATA_HOME', Path.home()/'.local'/'share'), FILE_STEM.lower())
 
 
+def find_ffmpegs():
+    """FFmpeg builds to try, in order: GOGGLECAST_FFMPEG alone when set; otherwise the bundled build, the bundled
+    compatibility build for older NVIDIA drivers, then the one on PATH."""
+    override = os.environ.get('GOGGLECAST_FFMPEG')
+    if override:
+        return [Path(override)]
+    name = 'ffmpeg.exe' if WINDOWS else 'ffmpeg'
+    folder = Path(sys.executable).parent/'ffmpeg'
+    found = [path for path in (folder/name, folder/'compat'/name) if path.is_file()]
+    on_path = find_program('ffmpeg')
+    if on_path and Path(on_path) not in found:
+        found.append(Path(on_path))
+    return found
+
+
 def find_ffmpeg():
-    """Use GOGGLECAST_FFMPEG when set, then the bundled executable, then PATH."""
-    bundled = Path(sys.executable).parent/'ffmpeg'/('ffmpeg.exe' if WINDOWS else 'ffmpeg')
-    found = os.environ.get('GOGGLECAST_FFMPEG') or (bundled if bundled.is_file() else find_program('ffmpeg'))
-    return Path(found) if found else None
+    """The FFmpeg build tried first."""
+    builds = find_ffmpegs()
+    return builds[0] if builds else None
 
 
 def goggles_attached():
@@ -143,12 +159,18 @@ class Desktop:
         self._state = dict(phase='idle', problem=None, stats=None, oversize=0, log=None)
         self._checks = (0, None)
         self._displays = []
-        self._ffmpeg = find_ffmpeg()
+        self._ffmpegs = find_ffmpegs()
+        self._ffmpeg = self._ffmpegs[0] if self._ffmpegs else None
         self._options = default_options()
+        self._app = dict(APP_OPTIONS)
+        # a Stop holds off auto-start until the goggles are unplugged
+        self._held = False
+        self._detached = False
         self._onboarded = False
         try:
             saved = json.loads(self._settings_path.read_text(encoding='utf-8'))
             self._onboarded = bool(saved.get('onboarded'))
+            self._app.update({k: saved[k] for k in APP_OPTIONS if type(saved.get(k)) is type(APP_OPTIONS[k])})
             self._settings({**self._options, **{k: v for k, v in saved.items() if k in OPTIONS}})
         except (OSError, ValueError, TypeError, AttributeError):
             pass  # keep the defaults when nothing valid is saved
@@ -156,9 +178,14 @@ class Desktop:
     def _settings(self, options):
         """Validate options and adopt them; the engine's own rules decide what is allowed."""
         merged = {**self._options, **{k: v for k, v in options.items() if k in OPTIONS}}
-        settings = CastSettings(find_dll(), self._ffmpeg, **merged)
+        settings = CastSettings(find_dll(), self._ffmpeg, source_size=self._source_size(merged), **merged)
         self._options = merged
         return settings
+
+    def _source_size(self, options):
+        """The chosen display's size in pixels, which fill needs to crop."""
+        display = next((d for d in self._displays if d['index'] == options.get('display_index')), None)
+        return (int(display['width']), int(display['height'])) if display else None
 
     def _bitrates(self):
         """For each frame rate, the bitrates the engine accepts and the one it picks by default."""
@@ -187,6 +214,8 @@ class Desktop:
             self._checks = (time.monotonic(), result)
             if result['attached'] is False:
                 self._device = None
+                self._held = False
+                self._detached = True
             elif (result['attached'] and result['driver']['ok'] and self._device is None and not self._running()
                   and not (self._probe and self._probe.is_alive())):
                 # ask newly attached goggles who they are, once per connection
@@ -206,9 +235,15 @@ class Desktop:
 
     def snapshot(self):
         """Return everything the window draws."""
+        checks = self._preflight()  # first, because a disconnect clears the identity
+        with self._lock:
+            if self._detached and not self._running() and self._state['phase'] == 'error':
+                # unplugging, or power-cycling the goggles, clears the error so reconnecting tries again
+                self._state.update(phase='idle', problem=None)
+            self._detached = False
+        self._auto_start(checks)
         with self._lock:
             state = dict(self._state)
-        checks = self._preflight()  # first, because a disconnect clears the identity
         state['device'] = self._device or None
         if not self._running() or not self._displays:
             self._displays = list_displays()
@@ -217,14 +252,26 @@ class Desktop:
                 self._options['display_index'] = next((d['index'] for d in self._displays if d['primary']), 0)
         return dict(app=dict(name=APP_NAME, full_name=FULL_NAME, version=__version__, platform=sys.platform,
                              author=AUTHOR, email=SUPPORT_EMAIL),
-                    checks=checks, displays=self._displays, options=dict(self._options),
+                    checks=checks, displays=self._displays, options=dict(self._options, **self._app),
                     choices=dict(fps=CHOICES['fps'], capture=CAPTURES, preset=CHOICES['preset'],
                                  keyframe_seconds=CHOICES['keyframe_seconds'], h264_profile=CHOICES['h264_profile'],
                                  usb_write_size=CHOICES['usb_write_size'], bitrates=self._bitrates()),
                     frame_limit=MAX_FRAME_BYTES, onboarded=self._onboarded, **state)
 
+    def _auto_start(self, checks):
+        """Start streaming when set-up goggles are attached, unless the user stopped since they were plugged in."""
+        ready = all(checks[name]['ok'] for name in ('driver', 'screen', 'ffmpeg'))
+        if (self._app['auto_start'] and self._onboarded and checks['attached'] and ready and not self._held
+                and not self._running() and self._state['phase'] == 'idle'):
+            self.start()
+
     def set_options(self, options):
         """Adopt and save changed options. Returns the problem when the engine refuses them."""
+        for key, default in APP_OPTIONS.items():
+            if key in options:
+                if type(options[key]) is not type(default):
+                    return dict(error=f'{key} must be a {type(default).__name__}')
+                self._app[key] = options[key]
         try:
             self._settings(options)
         except (ValueError, TypeError) as exc:
@@ -240,7 +287,7 @@ class Desktop:
 
     def _save(self):
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        self._settings_path.write_text(json.dumps(dict(self._options, onboarded=self._onboarded), indent=1),
+        self._settings_path.write_text(json.dumps(dict(self._options, **self._app, onboarded=self._onboarded), indent=1),
                                        encoding='utf-8')
 
     def start(self):
@@ -252,6 +299,8 @@ class Desktop:
                 if not checks[name]['ok']:
                     self._state.update(phase='error', problem=dict(code=name, message=f'{name} not found'))
                     return dict(ok=False)
+            if not self._displays:
+                self._displays = list_displays()
             settings = self._settings({})
             log = data_dir()/'logs'/f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
             self._stop.clear()
@@ -261,6 +310,7 @@ class Desktop:
         return dict(ok=True)
 
     def stop(self):
+        self._held = True
         self._stop.set()
         return dict(ok=True)
 
@@ -273,6 +323,16 @@ class Desktop:
             if self._probe:
                 self._probe.join(5)  # the stream needs the USB interface to itself
             problem = self._check(settings)
+            # another FFmpeg build may work where this one can't, such as FFmpeg 8.1 with older NVIDIA drivers
+            for other in [f for f in self._ffmpegs if f != settings.ffmpeg]:
+                if not problem or self._stop.is_set():
+                    break
+                candidate = replace(settings, ffmpeg=other)
+                if self._check(candidate) is None:
+                    settings, problem = candidate, None
+                    # try the working build first from now on
+                    self._ffmpeg = other
+                    self._ffmpegs = [other, *[f for f in self._ffmpegs if f != other]]
             if problem:
                 with self._lock:
                     self._state.update(phase='error', problem=dict(code='encoder', message=problem))
@@ -383,8 +443,8 @@ def main():
                 'To open the download page, select OK.')
         if C.windll.user32.MessageBoxW(None, text, APP_NAME, 0x31) == 1:  # OK and Cancel, with a warning icon
             webbrowser.open(LINKS['webview2'])
-    window = webview.create_window(FULL_NAME, str(UI/'index.html'), js_api=api, width=1120, height=740,
-                                   min_size=(940, 660), background_color='#0A0D12', hidden=self_test)
+    window = webview.create_window(FULL_NAME, str(UI/'index.html'), js_api=api, width=900, height=580,
+                                   min_size=(820, 540), background_color='#0A0D12', hidden=self_test)
     window.events.closed += api._stop.set
     if WINDOWS:
         window.events.shown += lambda: tint_title_bar(window)

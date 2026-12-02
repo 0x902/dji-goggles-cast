@@ -11,7 +11,7 @@ from unittest import mock
 from goggle_cast.control import V1Stream
 from goggle_cast.engine import (AMF_QMIN, CastEngine, CastSettings, MAX_AMF_VBV_BITS, MAX_FRAME_BYTES,
                                    MAX_VBV_BITS, check_encoder, default_windows_encoder, encoder_command,
-                                   prioritize_gpu)
+                                   fill_crop, prioritize_gpu)
 from goggle_cast.mac_capture import helper_path, supported
 from goggle_cast.session import SessionError
 from goggle_cast.usb_transport import DeviceNotFoundError, UsbTransportError
@@ -220,6 +220,33 @@ class EngineTests(unittest.TestCase):
         command = encoder_command(self.settings(fps=60, capture='ddagrab'))
         self.assertEqual(command[command.index('-level:v')+1], '4.2')
         self.assertIn('force_original_aspect_ratio=decrease', command[command.index('-vf')+1])
+
+    def test_fill_crops_to_16_by_9(self):
+        self.assertEqual(fill_crop(1920, 1200), (0, 60, 0, 60))
+        self.assertEqual(fill_crop(2560, 1080), (320, 0, 320, 0))
+        self.assertEqual(fill_crop(1920, 1080), (0, 0, 0, 0))
+        self.assertEqual(fill_crop(1366, 769), (0, 0, 0, 1))
+        def source(**kw):
+            command = encoder_command(self.settings(capture='gfxcapture', encoder='nvenc', **kw))
+            return command[command.index('-i')+1]
+        # Graphics Capture crops on the GPU before scale_aspect fills the frame
+        self.assertIn(':crop_top=60:crop_bottom=60', source(fill=True, source_size=(1920, 1200)))
+        self.assertNotIn('crop_', source(fill=False, source_size=(1920, 1200)))
+        self.assertNotIn('crop_', source(fill=True, source_size=(1920, 1080)))
+        # without the display size it falls back to black bars rather than guessing
+        self.assertNotIn('crop_', source(fill=True))
+        command = encoder_command(self.settings(capture='ddagrab', encoder='nvenc', fill=True))
+        chain = command[command.index('-vf')+1]
+        self.assertIn('force_original_aspect_ratio=increase', chain)
+        self.assertIn('crop=1920:1080', chain)
+        self.assertNotIn('pad=', chain)
+
+    def test_fill_needs_windows_capture_and_a_valid_size(self):
+        with self.assertRaisesRegex(ValueError, 'Fill needs Windows capture'):
+            self.settings(capture='screencapturekit', fill=True)
+        with self.assertRaisesRegex(ValueError, 'Source size'):
+            self.settings(capture='gfxcapture', source_size=(1920, 0))
+        self.assertEqual(self.settings(capture='gfxcapture', source_size=[1920, 1200]).source_size, (1920, 1200))
 
     def test_capture_ceiling_defaults_and_explicit_override(self):
         for capture in ('ddagrab', 'avfoundation', 'screencapturekit'):

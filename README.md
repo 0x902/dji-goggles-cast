@@ -25,13 +25,14 @@ GoggleCast is not made by or affiliated with DJI.
 2. Run `GoggleCast-VERSION-Setup.exe`. The installer isn't signed, so Windows might show a SmartScreen warning.
 3. Connect the goggles with a **USB-A to USB-C** data cable. A USB-C to USB-C cable doesn't work, because the goggles take the USB host role.
 4. On the goggles, open **More > DJI Virtual Flight** and wait for it to load.
-5. Open GoggleCast and select **Start streaming**.
+5. Open GoggleCast. After the guided setup, streaming starts by itself whenever the goggles are plugged in. Turn off **Start automatically** to start it yourself.
 
 The app needs 64-bit Windows 10 or 11, an NVIDIA GPU with NVENC or an AMD GPU with AMF, and the Microsoft Edge WebView2 Runtime, which Windows 11 includes.
 
 ### Troubleshooting
 
-- **Screen capture failed:** update your GPU driver. On older NVIDIA cards (GTX 10-series) whose newest driver still fails, use [FFmpeg 8.1](https://github.com/GyanD/codexffmpeg/releases/tag/8.1): quit GoggleCast and replace `ffmpeg\ffmpeg.exe` in its installation folder with `bin\ffmpeg.exe` from `ffmpeg-8.1-full_build.zip`. Or try **Capture method > Desktop Duplication**.
+- **Black bars on the sides or top:** your screen isn't 16:9 (for example 1920 × 1200). Turn on **Fill goggles**.
+- **Screen capture failed:** update your GPU driver. GoggleCast includes a second FFmpeg build for older NVIDIA cards (GTX 10-series) and switches to it by itself, so this usually means the driver is missing or very old. Or try **Capture method > Desktop Duplication**.
 - **The goggles stopped answering:** turn the goggles off and on, reconnect the cable, open **More > DJI Virtual Flight**, and then start streaming.
 - **Stutter or blocky video:** pick a lower frame rate or bitrate, use a short cable, and plug it directly into the computer rather than a hub.
 
@@ -61,6 +62,7 @@ The default is 1920x1080 at a 100 fps target. Press **Ctrl+C** to stop. Logs go 
 | `--bitrate-mbps` | `8`, `10`, `12`, `16`, `20`, `24`. On Windows, also `30`, `32`, and `40` |
 | `--display` | Monitor index, starting at `0` |
 | `--hide-cursor` | Hide the mouse pointer |
+| `--fill` | Windows: crop screens that aren't 16:9 to fill the goggles |
 | `--capture` | Windows: `gfxcapture` or `ddagrab`. macOS: `screencapturekit` or `avfoundation` |
 | `--encoder` | Windows: `nvenc` or `amf` |
 

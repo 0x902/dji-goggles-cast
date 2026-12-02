@@ -19,6 +19,11 @@ from goggle_cast.app.brand import APP_NAME, AUTHOR, FILE_STEM, FULL_NAME, SUPPOR
 FFMPEG = 'ffmpeg-2026-11-05-git-0893feba65-essentials_build'
 FFMPEG_URL = f'https://github.com/GyanD/codexffmpeg/releases/download/2026-11-05-git-0893feba65/{FFMPEG}.zip'
 FFMPEG_SHA256 = '763ca14d6896b4d8aabde8ff90be4f1428f8a21bd43e438a371be6d7ebf891a6'
+# the compatibility build the app falls back to when the main one's encoder won't start, as on GTX 10-series
+# drivers. Pinned by the SHA-256 of its ffmpeg.exe, since the release publishes no archive checksum
+COMPAT = 'ffmpeg-8.1.1-full_build'
+COMPAT_URL = f'https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/{COMPAT}.zip'
+COMPAT_EXE_SHA256 = '09948d4cdd0650da6ff5a87577469f2a218dc2615ae379f8f734d24c49de0f73'
 NOTICES = f'''{FULL_NAME} by {AUTHOR}. Support and feature requests: {SUPPORT_EMAIL}
 Licensed under the GNU General Public License v3.0. See LICENSE.txt.
 Portions Copyright (C) 2026 Goggles Bridge contributors.
@@ -27,6 +32,8 @@ Not made by or affiliated with DJI. DJI and DJI Goggles are trademarks of SZ DJI
 This app includes:
 - FFmpeg ({FFMPEG}), built by Gyan Doshi and licensed under the GPL v3.
   See ffmpeg/LICENSE.txt. Source: https://github.com/FFmpeg/FFmpeg/commit/0893feba65
+- FFmpeg 8.1.1 ({COMPAT}), built by Gyan Doshi and licensed under the GPL v3.
+  See ffmpeg/compat/LICENSE.txt. Source: https://github.com/FFmpeg/FFmpeg/tree/n8.1.1
 - PyUSB, pywebview, pythonnet, and Python, under their own licenses.
 '''
 
@@ -39,16 +46,26 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def fetch(url, path):
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        print(f'Downloading {url}', flush=True)
+        urllib.request.urlretrieve(url, path)
+    return path
+
+
 def main():
     dist, cache = ROOT/'dist', ROOT/'packaging'/'cache'
     app = dist/APP_NAME
-    archive = cache/f'{FFMPEG}.zip'
-    if not archive.is_file():
-        cache.mkdir(parents=True, exist_ok=True)
-        print(f'Downloading {FFMPEG_URL}', flush=True)
-        urllib.request.urlretrieve(FFMPEG_URL, archive)
+    archive = fetch(FFMPEG_URL, cache/f'{FFMPEG}.zip')
     if sha256(archive) != FFMPEG_SHA256:
         raise SystemExit(f'{archive} does not match the pinned FFmpeg checksum. Delete it and build again')
+    compat = fetch(COMPAT_URL, cache/f'{COMPAT}.zip')
+    with zipfile.ZipFile(compat) as bundle:
+        compat_exe = bundle.read(f'{COMPAT}/bin/ffmpeg.exe')
+        compat_license = bundle.read(f'{COMPAT}/LICENSE')
+    if hashlib.sha256(compat_exe).hexdigest() != COMPAT_EXE_SHA256:
+        raise SystemExit(f'ffmpeg.exe in {compat} does not match the pinned checksum. Delete it and build again')
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--windowed', '--name', APP_NAME,
                     '--icon', str(ROOT/'packaging'/'goggle-cast.ico'),
                     '--add-data', f"{ROOT/'goggle_cast'/'app'/'ui'};goggle_cast/app/ui",
@@ -60,6 +77,9 @@ def main():
     with zipfile.ZipFile(archive) as bundle:
         for member, target in ((f'{FFMPEG}/bin/ffmpeg.exe', 'ffmpeg.exe'), (f'{FFMPEG}/LICENSE', 'LICENSE.txt')):
             (app/'ffmpeg'/target).write_bytes(bundle.read(member))
+    (app/'ffmpeg'/'compat').mkdir(exist_ok=True)
+    (app/'ffmpeg'/'compat'/'ffmpeg.exe').write_bytes(compat_exe)
+    (app/'ffmpeg'/'compat'/'LICENSE.txt').write_bytes(compat_license)
     shutil.copyfile(ROOT/'LICENSE', app/'LICENSE.txt')
     (app/'NOTICES.txt').write_text(NOTICES, encoding='utf-8')
     compiler = shutil.which('iscc') or r'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'

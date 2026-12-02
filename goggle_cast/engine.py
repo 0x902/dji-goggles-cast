@@ -80,6 +80,10 @@ class CastSettings:
     adaptive_quant: bool = False
     # None detects the installed Windows encoder
     encoder: str | None = None
+    # crop screens that aren't 16:9 so the picture fills the goggles instead of showing black bars
+    fill: bool = False
+    # the captured display's (width, height) in physical pixels; Graphics Capture needs it to crop for fill
+    source_size: tuple | None = None
 
     @property
     def windows(self):
@@ -103,13 +107,20 @@ class CastSettings:
         if self.bitrate_mbps is None:
             object.__setattr__(self, 'bitrate_mbps',
                                min(32, self.fps*8*MAX_AVERAGE_FRAME_BYTES//1_000_000) if self.windows else 20)
-        for name in ('low_latency', 'adaptive_quant'):
+        for name in ('low_latency', 'adaptive_quant', 'fill'):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f'{name} must be a boolean')
         for name in CHOICES:
             check(name)
         if self.adaptive_quant and not self.windows:
             raise ValueError('Adaptive quantization needs a Windows encoder (NVENC or AMF)')
+        if self.fill and not self.windows:
+            raise ValueError('Fill needs Windows capture (Graphics Capture or Desktop Duplication)')
+        if self.source_size is not None:
+            size = tuple(self.source_size)
+            if len(size) != 2 or not all(type(v) is int and v > 0 for v in size):
+                raise ValueError('Source size must be a (width, height) pair of positive integers')
+            object.__setattr__(self, 'source_size', size)
         # shortcut: only the NVENC buffer cap is verified on goggles, so macOS keeps the earlier
         # 24 Mbps ceiling and its frames are never skipped; lift both once a Mac cap is verified
         if not self.windows and self.bitrate_mbps > 24:
@@ -125,6 +136,15 @@ class CastSettings:
             raise ValueError('Capture ceiling must be between output fps and 1000')
         if type(self.display_index) is not int or self.display_index < 0:
             raise ValueError('Display index must be a nonnegative integer')
+
+
+def fill_crop(width, height):
+    """Pixels to crop from (left, top, right, bottom) so a width x height screen becomes 16:9."""
+    if width * HEIGHT > height * WIDTH:  # wider than 16:9: crop the sides
+        extra = width - height * WIDTH // HEIGHT
+        return extra // 2, 0, extra - extra // 2, 0
+    extra = height - width * HEIGHT // WIDTH  # taller, such as 16:10: crop top and bottom
+    return 0, extra // 2, 0, extra - extra // 2
 
 
 def encoder_command(settings, frames=0):
@@ -164,6 +184,10 @@ def encoder_command(settings, frames=0):
             source = (f'gfxcapture=monitor_idx={settings.display_index}:max_framerate={settings.capture_fps}'
                       f':width={WIDTH}:height={HEIGHT}:resize_mode=scale_aspect:scale_mode=bicubic'
                       f':capture_cursor={int(settings.show_cursor)}')
+            if settings.fill and settings.source_size:
+                # crop on the GPU first, so scale_aspect then fills the frame exactly
+                crop = dict(zip(('crop_left', 'crop_top', 'crop_right', 'crop_bottom'), fill_crop(*settings.source_size)))
+                source += ''.join(f':{name}={value}' for name, value in crop.items() if value)
             # ld(0) holds the next eligible timestamp with at most one frame of jitter credit
             pacing = ("select='if(isnan(prev_selected_pts),st(0,pts*TB);1,"
                       "if(gte((pts+0.5)*TB,ld(0)),"
@@ -177,10 +201,11 @@ def encoder_command(settings, frames=0):
         else:
             source = (f'ddagrab=output_idx={settings.display_index}:framerate={settings.fps}'
                       f':draw_mouse={int(settings.show_cursor)}')
+            # fill scales up to cover the frame and crops the overflow; otherwise scale down and add bars
+            fit = (f'increase:flags=fast_bilinear:out_color_matrix=bt601,crop={WIDTH}:{HEIGHT}' if settings.fill else
+                   f'decrease:flags=fast_bilinear:out_color_matrix=bt601,pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2')
             command += ['-f', 'lavfi', '-i', source, '-vf',
-                        f'hwdownload,format=bgra,scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:'
-                        f'flags=fast_bilinear:out_color_matrix=bt601,'
-                        f'pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,format=nv12']
+                        f'hwdownload,format=bgra,scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio={fit},format=nv12']
         if settings.encoder == 'amf':
             # Periodic IDRs, not intra refresh: with -intra_refresh_mb, AMF sends only the first IDR and
             # Goggles 2 (firmware 01.14) stayed black, though FFmpeg decodes that stream correctly
@@ -247,6 +272,8 @@ def check_encoder(settings, run=subprocess.run):
     if settings.encoder == 'nvenc' and 'Driver does not support the required nvenc API version' in result.stderr:
         return ('Update your NVIDIA driver. For GTX 10-series cards, try FFmpeg 8.1 if the latest driver still fails.'
                 f'\n  {details}')
+    if settings.encoder == 'nvenc' and 'Could not open encoder' in result.stderr:
+        return f'The NVIDIA encoder would not start with this FFmpeg build and driver.\n  {details}'
     return f'FFmpeg test encode failed. Check the {vendor} driver and --display index.\n  {details}'
 
 
