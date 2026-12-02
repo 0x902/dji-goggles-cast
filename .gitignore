@@ -1,0 +1,17 @@
+# Logs and scratch files
+/work/
+*.log
+
+# Local configuration and generated files
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# App builds
+/build/
+/dist/
+/packaging/cache/

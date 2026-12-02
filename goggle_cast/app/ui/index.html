@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoggleCast for DJI Goggles</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-phase="idle">
+
+<header class="bar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#C6FF3D"/>
+      <path d="M12.3 8.9a5.2 5.2 0 0 1 7.4 0M14.4 11a2.2 2.2 0 0 1 3.2 0" fill="none" stroke="#0A0D12" stroke-width="1.9" stroke-linecap="round"/>
+      <path fill="#0A0D12" fill-rule="evenodd" d="M10.5 13.5h11a5 5 0 0 1 5 5v.6a5 5 0 0 1-5 5h-2.2l-1.6-2a2.2 2.2 0 0 0-3.4 0l-1.6 2h-2.2a5 5 0 0 1-5-5v-.6a5 5 0 0 1 5-5zm.6 2.5a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8zm9.8 0a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8z"/>
+    </svg>
+    <span class="name">Goggle<b>Cast</b></span>
+    <span class="for">for DJI Goggles</span>
+  </div>
+  <div class="bar-right">
+    <span class="live" aria-hidden="true">Live</span>
+    <button class="link" id="open-guide" type="button">Setup guide</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="scene-slot" data-scene></div>
+    <div class="status" aria-live="polite">
+      <h1 id="headline">Getting ready</h1>
+      <p id="subline"></p>
+      <div class="stats" id="stats"></div>
+      <p class="notice" id="notice"></p>
+    </div>
+    <button class="button primary" id="action" type="button">Start streaming</button>
+    <ul class="checks" id="checks"></ul>
+  </section>
+
+  <section class="settings" aria-label="Stream settings">
+    <p class="locked" id="locked" hidden>Stop streaming to change settings.</p>
+    <fieldset id="options">
+      <h2 class="group-title">Stream</h2>
+      <div class="group" id="basic"></div>
+      <h2 class="group-title" data-windows>Advanced</h2>
+      <div class="group" id="advanced" data-windows></div>
+    </fieldset>
+  </section>
+</main>
+
+<footer class="foot">
+  <span><span id="version"></span> · Made by <span id="author"></span></span>
+  <button class="link" id="support" type="button" title="Opens an email and copies troubleshooting details to paste into it">Support &amp; requests: <span id="email"></span></button>
+</footer>
+
+<section class="guide" id="guide" role="dialog" aria-modal="true" aria-label="Setup guide" hidden>
+  <button class="link" id="guide-skip" type="button">Skip</button>
+  <div class="scene-slot" data-scene></div>
+  <h2 id="guide-title"></h2>
+  <p id="guide-text"></p>
+  <div class="thumbs" id="guide-picker" hidden></div>
+  <p class="guide-status" id="guide-status" aria-live="polite">
+    <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.2"/><path d="m5.8 9.3 2.2 2.2 4.2-4.6"/></svg>
+    <span id="guide-status-text"></span>
+  </p>
+  <button class="button primary" id="guide-action" type="button">Continue</button>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+</section>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "name": "heartbeat",
+      "fields": {
+        "command_set": 0,
+        "command_id": 0,
+        "sender_type": 2,
+        "sender_id": 0,
+        "receiver_type": 28,
+        "receiver_id": 0,
+        "is_response": 0,
+        "ack": 2,
+        "sequence": 4660
+      },
+      "payload_hex": "000020000000",
+      "packet_hex": "55130403021c3412400000000020000000fb6d"
+    },
+    {
+      "name": "device_info",
+      "fields": {
+        "command_set": 0,
+        "command_id": 255,
+        "sender_type": 2,
+        "sender_id": 0,
+        "receiver_type": 28,
+        "receiver_id": 1,
+        "is_response": 0,
+        "ack": 2,
+        "sequence": 4660
+      },
+      "payload_hex": "00",
+      "packet_hex": "550e0466023c34124000ff00f8a1"
+    },
+    {
+      "name": "sim_mode",
+      "fields": {
+        "command_set": 11,
+        "command_id": 26,
+        "sender_type": 2,
+        "sender_id": 0,
+        "receiver_type": 28,
+        "receiver_id": 0,
+        "is_response": 0,
+        "ack": 2,
+        "sequence": 4660
+      },
+      "payload_hex": "01010000",
+      "packet_hex": "55110492021c3412400b1a0101000019bd"
+    },
+    {
+      "name": "response",
+      "fields": {
+        "command_set": 0,
+        "command_id": 0,
+        "sender_type": 28,
+        "sender_id": 0,
+        "receiver_type": 2,
+        "receiver_id": 0,
+        "is_response": 1,
+        "ack": 0,
+        "sequence": 4660
+      },
+      "payload_hex": "00",
+      "packet_hex": "550e04661c02341280000000ff5e"
+    }
+  ]
+}

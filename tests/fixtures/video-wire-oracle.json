@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {
+      "length": 200,
+      "logiclink": false,
+      "packets": 1,
+      "sha256": "24485c6add6ddecab8f65f886a8f5160f0ebdc2f12d667d4ceda06e06627d424"
+    },
+    {
+      "length": 200,
+      "logiclink": true,
+      "packets": 1,
+      "sha256": "6bca3bedcb7f2c280b528319c851d8b0f3620f82ccaaf1d31e456b6992622443"
+    },
+    {
+      "length": 130809,
+      "logiclink": false,
+      "packets": 3,
+      "sha256": "dfdbe4cfa4950a38d371fc804441495b45f4e54ac3dec76de0e68586d23c2729"
+    },
+    {
+      "length": 130809,
+      "logiclink": true,
+      "packets": 3,
+      "sha256": "38e6de1dc30b876f8e7b55c8d60cd9bb1a6daedd0d7bf2daf44cce72d0ccc588"
+    }
+  ]
+}
