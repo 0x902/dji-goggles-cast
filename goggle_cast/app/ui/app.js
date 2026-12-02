@@ -266,8 +266,6 @@
     const picture = $('.stage .scene');
     picture.dataset.state = m.look;
     picture.setAttribute('aria-label', m.headline);
-    $('#version').textContent = `${s.app.name} v${s.app.version}`;
-    $('#author').textContent = s.app.author;
     $('#email').textContent = s.app.email;
 
     once('checks', m.checks, () => {

@@ -394,7 +394,7 @@ def main():
         # the packaged app passes when its window draws a status from the backend
         for _ in range(40):
             time.sleep(.25)
-            if window.evaluate_js("document.getElementById('version').textContent"):
+            if window.evaluate_js("document.getElementById('email').textContent"):
                 drawn.append(True)
                 break
         window.destroy()

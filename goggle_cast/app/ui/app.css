@@ -63,7 +63,6 @@ body:not(.guiding) #action { view-transition-name: action; }
 .mark { width: 28px; height: 28px; filter: drop-shadow(0 0 10px #c6ff3d40); }
 .name { font: 600 19px var(--display); letter-spacing: .01em; }
 .name b { color: var(--accent); font-weight: 600; }
-.for { padding: 2px 8px; border: 1px solid var(--hair-2); border-radius: 999px; color: var(--ink-3); font: 600 10.5px var(--display); letter-spacing: .08em; text-transform: uppercase; }
 .bar-right { display: flex; align-items: center; gap: 12px; }
 .live { display: none; align-items: center; gap: 7px; padding: 3px 10px 3px 8px; border-radius: 6px; background: #ff3b4e1f; color: var(--live); font: 700 11px var(--display); letter-spacing: .14em; text-transform: uppercase; }
 .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 8px var(--live); animation: blink 1.2s steps(2, jump-none) infinite; }
@@ -198,7 +197,7 @@ select option { background: var(--raised); color: var(--ink); }
 .group-title { margin: 18px 0 8px 4px; color: var(--ink-3); font: 600 11px var(--display); letter-spacing: .14em; text-transform: uppercase; }
 #options > .group-title:first-child { margin-top: 2px; }
 
-.foot { display: flex; align-items: center; justify-content: space-between; padding: 4px 24px 12px; color: var(--ink-3); font: 12px var(--mono); }
+.foot { display: flex; align-items: center; justify-content: flex-end; padding: 4px 24px 12px; color: var(--ink-3); font: 12px var(--mono); }
 .foot .link { font-family: var(--mono); }
 #email { color: var(--accent); }
 .toast { position: fixed; z-index: 9; left: 50%; bottom: 44px; translate: -50% 0; padding: 9px 16px; border: 1px solid #c6ff3d55; border-radius: 10px; background: #1d2531; color: var(--ink); font-size: 13px; box-shadow: 0 12px 30px -10px #000; animation: fade-in .3s var(--ease); }
