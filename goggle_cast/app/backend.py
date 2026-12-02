@@ -23,6 +23,7 @@ from ..session import SIMULATOR_SILENT, ControlSession
 from ..usb_transport import PRODUCT_ID, VENDOR_ID, ControlUsb, find_dll
 
 from .brand import APP_NAME, AUTHOR, FILE_STEM, FULL_NAME, SUPPORT_EMAIL
+from . import tray
 
 UI = Path(__file__).with_name('ui')
 WINDOWS, MAC = sys.platform == 'win32', sys.platform == 'darwin'
@@ -233,8 +234,8 @@ class Desktop:
     def _running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def snapshot(self):
-        """Return everything the window draws."""
+    def tick(self):
+        """Check the goggles and auto-start. The window's polling calls it, and so does a timer while it is hidden."""
         checks = self._preflight()  # first, because a disconnect clears the identity
         with self._lock:
             if self._detached and not self._running() and self._state['phase'] == 'error':
@@ -242,6 +243,24 @@ class Desktop:
                 self._state.update(phase='idle', problem=None)
             self._detached = False
         self._auto_start(checks)
+        return checks
+
+    def toggle(self):
+        """Start or stop streaming, for the hotkey and the tray menu."""
+        if self._running():
+            return self.stop()
+        self._held = False
+        with self._lock:
+            if self._state['phase'] == 'error':
+                self._state.update(phase='idle', problem=None)
+        return self.start()
+
+    def streaming(self):
+        return self._running()
+
+    def snapshot(self):
+        """Return everything the window draws."""
+        checks = self.tick()
         with self._lock:
             state = dict(self._state)
         state['device'] = self._device or None
@@ -252,7 +271,9 @@ class Desktop:
                 self._options['display_index'] = next((d['index'] for d in self._displays if d['primary']), 0)
         return dict(app=dict(name=APP_NAME, full_name=FULL_NAME, version=__version__, platform=sys.platform,
                              author=AUTHOR, email=SUPPORT_EMAIL),
-                    checks=checks, displays=self._displays, options=dict(self._options, **self._app),
+                    checks=checks, displays=self._displays,
+                    options=dict(self._options, **self._app, start_with_windows=WINDOWS and tray.starts_with_windows()),
+                    hotkey=tray.HOTKEY if WINDOWS else None,
                     choices=dict(fps=CHOICES['fps'], capture=CAPTURES, preset=CHOICES['preset'],
                                  keyframe_seconds=CHOICES['keyframe_seconds'], h264_profile=CHOICES['h264_profile'],
                                  usb_write_size=CHOICES['usb_write_size'], bitrates=self._bitrates()),
@@ -267,6 +288,13 @@ class Desktop:
 
     def set_options(self, options):
         """Adopt and save changed options. Returns the problem when the engine refuses them."""
+        if 'start_with_windows' in options:
+            if not WINDOWS or type(options['start_with_windows']) is not bool:
+                return dict(error='Start with Windows is a Windows setting')
+            try:
+                tray.set_start_with_windows(options['start_with_windows'])
+            except OSError:
+                return dict(error="Couldn't change the Windows startup setting")
         for key, default in APP_OPTIONS.items():
             if key in options:
                 if type(options[key]) is not type(default):
@@ -433,10 +461,25 @@ def tint_title_bar(window):
         pass  # cosmetic only
 
 
+def brand_window(window):
+    """Show the app's icon, not Python's, in the title bar and on the taskbar."""
+    try:
+        from System.Drawing import Icon
+        window.native.Icon = Icon(str(UI/'icon.ico'))
+    except Exception:
+        pass  # cosmetic only
+
+
 def main():
     import webview
     api = Desktop()
     self_test = '--self-test' in sys.argv
+    hidden = '--tray' in sys.argv  # Windows sign-in starts the app in the tray
+    if self_test:
+        api._app['auto_start'] = False  # a check of the window must never start a stream
+    if WINDOWS:
+        # group the taskbar button under GoggleCast instead of Python
+        C.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
     if WINDOWS and not self_test and not has_webview2():
         # the fallback renderer cannot run the interface, so say what is missing before the window opens
         text = (f'{APP_NAME} needs the Microsoft Edge WebView2 Runtime to show its window.\n\n'
@@ -444,10 +487,13 @@ def main():
         if C.windll.user32.MessageBoxW(None, text, APP_NAME, 0x31) == 1:  # OK and Cancel, with a warning icon
             webbrowser.open(LINKS['webview2'])
     window = webview.create_window(FULL_NAME, str(UI/'index.html'), js_api=api, width=900, height=580,
-                                   min_size=(820, 540), background_color='#0A0D12', hidden=self_test)
+                                   min_size=(820, 540), background_color='#0A0D12', hidden=self_test or hidden)
     window.events.closed += api._stop.set
+    quitting = threading.Event()
     if WINDOWS:
-        window.events.shown += lambda: tint_title_bar(window)
+        window.events.shown += lambda: (tint_title_bar(window), brand_window(window))
+        if not self_test:
+            _run_in_tray(window, api, quitting)
     drawn = []
 
     def check():
@@ -460,8 +506,52 @@ def main():
         window.destroy()
 
     webview.start(check if self_test else None)
+    quitting.set()
     api.stop()
     if api._thread:
         api._thread.join(timeout=5)
     if self_test and not drawn:
         raise SystemExit(1)
+
+
+def _run_in_tray(window, api, quitting):
+    """Keep GoggleCast running in the tray when its window closes, and add the hotkey and the background check."""
+    try:
+        import pystray  # noqa: F401
+    except ImportError:
+        return  # without the tray, closing the window quits as before
+    told = []
+
+    def open_window():
+        window.show()
+        window.restore()
+
+    def quit_app():
+        quitting.set()
+        icon.stop()
+        window.destroy()
+
+    icon = tray.show_tray(UI/'icon.ico', open_window=open_window, toggle=api.toggle, streaming=api.streaming,
+                          quit=quit_app)
+
+    def closing():
+        if quitting.is_set():
+            return True
+        window.hide()
+        if not told:
+            told.append(True)
+            icon.notify(f'{APP_NAME} is still running. Streaming starts when you plug in the goggles. '
+                        f'Press {tray.HOTKEY} to start or stop.', APP_NAME)
+        return False  # cancel the close; Quit is in the tray menu
+
+    window.events.closing += closing
+    tray.listen_hotkey(api.toggle)
+
+    def watch():
+        # the window stops polling while hidden, so keep auto-start going from here
+        while not quitting.wait(1):
+            try:
+                api.tick()
+            except Exception:
+                pass
+    threading.Thread(target=watch, daemon=True).start()

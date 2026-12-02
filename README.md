@@ -27,6 +27,10 @@ GoggleCast is not made by or affiliated with DJI.
 4. On the goggles, open **More > DJI Virtual Flight** and wait for it to load.
 5. Open GoggleCast. After the guided setup, streaming starts by itself whenever the goggles are plugged in. Turn off **Start automatically** to start it yourself.
 
+- **Quality:** *Smooth* (100 fps, lowest delay), *Balanced* (75 fps), or *Sharp* (60 fps, most detail per frame). Fine-tune frame rate and bitrate under **Advanced**.
+- **Hotkey:** press **Ctrl+Alt+G** in any app, including your sim, to start or stop streaming.
+- **Tray:** closing the window keeps GoggleCast running in the system tray. Turn on **Start with Windows** and it's ready whenever you plug in the goggles. To quit, right-click the tray icon and select **Quit**.
+
 The app needs 64-bit Windows 10 or 11, an NVIDIA GPU with NVENC or an AMD GPU with AMF, and the Microsoft Edge WebView2 Runtime, which Windows 11 includes.
 
 ### Troubleshooting

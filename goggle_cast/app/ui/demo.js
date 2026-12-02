@@ -25,10 +25,10 @@
     displays,
     options: { fps: 100, bitrate_mbps: null, capture: 'gfxcapture', display_index: 0, show_cursor: true, preset: 'p1',
       keyframe_seconds: 3, low_latency: true, usb_write_size: 16384, h264_profile: 'high', adaptive_quant: false,
-      fill: false, auto_start: true },
+      fill: false, auto_start: true, start_with_windows: false },
     choices: { fps: [60, 75, 90, 100], capture: ['gfxcapture', 'ddagrab'], preset: ['p1', 'p4'], keyframe_seconds: [1, 3],
       h264_profile: ['baseline', 'high'], usb_write_size: [2048, 16384], bitrates },
-    frame_limit: 56000, phase: 'idle', problem: null, device: ['unplugged', 'fresh', 'nodriver', 'noscreen'].includes(frozen) ? null : device,
+    frame_limit: 56000, hotkey: mac ? null : 'Ctrl+Alt+G', phase: 'idle', problem: null, device: ['unplugged', 'fresh', 'nodriver', 'noscreen'].includes(frozen) ? null : device,
     stats: null, oversize: 0, log: null,
     onboarded: frozen !== 'fresh',
   };

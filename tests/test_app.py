@@ -244,6 +244,34 @@ class AppTests(unittest.TestCase):
         app.set_options(dict(capture='gfxcapture', display_index=1, fill=True))
         self.assertEqual(app._settings({}).source_size, (1920, 1080))
 
+    def test_toggle_starts_and_stops_and_clears_a_hold(self):
+        app = self.app(events=[dict(event='streaming')])
+        app._held = True
+        app.toggle()
+        self.wait_for(app, 'streaming')
+        self.assertTrue(app.streaming())
+        app.toggle()
+        app._thread.join(5)
+        self.assertFalse(app.streaming())
+        self.assertTrue(app._held)  # stopping by hotkey holds off auto-start like the Stop button
+
+    def test_auto_start_runs_from_the_background_check(self):
+        app = self.app(events=[dict(event='streaming')])
+        app._app['auto_start'] = True
+        app.finish_setup()
+        app.tick()  # what the timer calls while the window is hidden
+        self.wait_for(app, 'streaming')
+
+    def test_start_with_windows_option(self):
+        app = self.app()
+        with mock.patch.object(backend, 'WINDOWS', True), \
+                mock.patch.object(backend.tray, 'set_start_with_windows') as change:
+            self.assertEqual(app.set_options(dict(start_with_windows=True)), dict(ok=True))
+            change.assert_called_once_with(True)
+            self.assertIn('error', app.set_options(dict(start_with_windows='on')))
+        with mock.patch.object(backend, 'WINDOWS', False):
+            self.assertIn('error', app.set_options(dict(start_with_windows=True)))
+
     @unittest.skipIf(sys.platform == 'darwin', 'Windows encoders')
     def test_amd_machines_default_to_amf(self):
         for detected, capture in (('amf', 'ddagrab'), ('nvenc', 'gfxcapture')):

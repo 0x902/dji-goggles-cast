@@ -8,22 +8,28 @@
     screencapturekit: 'ScreenCaptureKit', avfoundation: 'AVFoundation',
   };
   const NAMES = { capture: CAPTURE };
+  // each preset is a frame rate with the highest bitrate tested at that rate
+  const PRESETS = { smooth: { label: 'Smooth', fps: 100 }, balanced: { label: 'Balanced', fps: 75 }, sharp: { label: 'Sharp', fps: 60 } };
   const BASIC = [
     { key: 'display_index', label: 'Display', kind: 'display' },
-    { key: 'fps', label: 'Frame rate', kind: 'segment',
-      info: 'Frames sent to the goggles each second. At the same bitrate, a higher frame rate leaves less data for each frame.' },
-    { key: 'bitrate_mbps', label: 'Bitrate', kind: 'select',
-      info: 'Video data sent each second. Automatic selects the highest bitrate tested at the chosen frame rate.' },
+    { key: 'quality', label: 'Quality', kind: 'segment',
+      info: 'Smooth sends 100 frames a second for the lowest delay. Sharp sends 60 with more detail in each frame. Balanced is in between. Fine-tune under Advanced.' },
     { key: 'show_cursor', label: 'Mouse pointer', kind: 'switch' },
     { key: 'fill', label: 'Fill goggles', kind: 'switch', windows: true,
       info: 'Crops the edges of screens that aren’t 16:9, such as 1920 × 1200, so the picture fills the goggles instead of showing black bars.' },
     { key: 'auto_start', label: 'Start automatically', kind: 'switch',
       info: 'Starts streaming when the goggles are plugged in, and tries again after you reconnect them. After you press Stop, it waits until you replug the goggles.' },
+    { key: 'start_with_windows', label: 'Start with Windows', kind: 'switch', windows: true,
+      info: 'Opens GoggleCast in the system tray when you sign in, so streaming starts whenever you plug in the goggles.' },
   ];
   // the other engine options keep their tested defaults
   const ADVANCED = [
     { key: 'capture', label: 'Capture method', kind: 'select', windows: true,
       info: 'Windows Graphics Capture scales the picture on the GPU. Desktop Duplication scales it on the CPU. Try it if screen capture fails.' },
+    { key: 'fps', label: 'Frame rate', kind: 'segment',
+      info: 'Frames sent to the goggles each second. At the same bitrate, a higher frame rate leaves less data for each frame.' },
+    { key: 'bitrate_mbps', label: 'Bitrate', kind: 'select',
+      info: 'Video data sent each second. Automatic selects the highest bitrate tested at the chosen frame rate.' },
   ];
   // headline and recovery for each problem the engine reports
   const PROBLEMS = {
@@ -147,7 +153,8 @@
       action = failed ? { ...action, label: 'Try again' } : { label: 'Stop', kind: 'stop', run: stop };
     } else if (live) {
       [headline, look] = [`Streaming to ${s.device ? s.device.model : 'the goggles'}`, 'streaming'];
-      subline = `1920 × 1080 at ${o.fps} fps and ${bitrate} Mbps${o.fill ? ', filled' : ''}.`;
+      subline = `1920 × 1080 at ${o.fps} fps and ${bitrate} Mbps${o.fill ? ', filled' : ''}.`
+        + (s.hotkey ? ` Press ${s.hotkey} to stop.` : '');
       action = { label: 'Stop', kind: 'stop', run: stop };
     } else if (active(s)) {
       [headline, subline] = BUSY[phase] || ['Starting', ''];
@@ -227,7 +234,7 @@
         input.onchange = () => setOptions({ [row.key]: input.checked });
         control = el('label', { className: 'switch' }, input, el('span', { className: 'track' }));
       } else if (row.kind === 'segment') {
-        control = el('div', { className: 'segmented', role: 'radiogroup' }, el('span', { className: 'thumb' }));
+        control = el('div', { className: 'segmented', role: 'radiogroup' });
         control.setAttribute('aria-label', row.label);
       } else {
         control = el('div', { className: 'thumbs', id: 'display-picker' });
@@ -247,10 +254,26 @@
     if (document.activeElement !== node) node.value = current ?? '';
   }
 
-  function placeThumb() {
-    const chosen = $('input:checked', controls.fps);
-    if (!chosen || !chosen.parentElement.offsetWidth) return;
-    const thumb = $('.thumb', controls.fps).style;
+  // a row of choices with a sliding highlight; items are [value, label] pairs
+  function segment(key, items, current, pick) {
+    const node = controls[key];
+    once(`segment-${key}`, items, () => {
+      node.replaceChildren(el('span', { className: 'thumb' }), ...items.map(([value, label]) => {
+        const input = el('input', { type: 'radio', name: key, value: String(value) });
+        input.onchange = () => pick(value);
+        return el('label', {}, input, el('span', { text: label }));
+      }));
+    });
+    for (const input of $$('input', node)) input.checked = input.value === String(current);
+    once(`thumb-${key}`, [current, items], () => placeThumb(key));
+  }
+  function placeThumb(key) {
+    const node = controls[key], chosen = node && $('input:checked', node);
+    if (!node || !$('.thumb', node)) return;
+    const thumb = $('.thumb', node).style;
+    // no highlight when the settings match no choice, such as a custom frame rate under Quality
+    if (!chosen) return thumb.setProperty('--w', '0px');
+    if (!chosen.parentElement.offsetWidth) return;
     thumb.setProperty('--x', `${chosen.parentElement.offsetLeft}px`);
     thumb.setProperty('--w', `${chosen.parentElement.offsetWidth}px`);
   }
@@ -296,23 +319,18 @@
     });
     if (s.displays.length > 1) thumbs(controls.display_index, s);
     else if (m.display) controls.display_index.textContent = `${m.display.width} × ${m.display.height}`;
-    once('fps', s.choices.fps, () => {
-      controls.fps.append(...s.choices.fps.map(fps => {
-        const input = el('input', { type: 'radio', name: 'fps', value: fps });
-        input.onchange = () => {
-          const allowed = snap.choices.bitrates[fps].allowed.includes(snap.options.bitrate_mbps);
-          setOptions(allowed ? { fps } : { fps, bitrate_mbps: null });
-        };
-        return el('label', {}, input, el('span', { text: String(fps) }));
-      }));
+    segment('fps', s.choices.fps.map(fps => [fps, String(fps)]), o.fps, fps => {
+      const allowed = snap.choices.bitrates[fps].allowed.includes(snap.options.bitrate_mbps);
+      setOptions(allowed ? { fps } : { fps, bitrate_mbps: null });
     });
-    for (const input of $$('input', controls.fps)) input.checked = Number(input.value) === o.fps;
-    once('thumb', o.fps, placeThumb);
+    const preset = o.bitrate_mbps === null ? Object.keys(PRESETS).find(k => PRESETS[k].fps === o.fps) : undefined;
+    segment('quality', Object.entries(PRESETS).map(([k, p]) => [k, p.label]), preset,
+      k => setOptions({ fps: PRESETS[k].fps, bitrate_mbps: null }));
     const rates = s.choices.bitrates[o.fps];
     fill('bitrate_mbps', [null, ...rates.allowed],
       { '': `Automatic (${rates.auto} Mbps)`, ...Object.fromEntries(rates.allowed.map(r => [r, `${r} Mbps`])) }, o.bitrate_mbps);
     fill('capture', s.choices.capture, NAMES.capture, o.capture);
-    for (const key of ['show_cursor', 'fill', 'auto_start']) $('input', controls[key]).checked = Boolean(o[key]);
+    for (const key of ['show_cursor', 'fill', 'auto_start', 'start_with_windows']) $('input', controls[key]).checked = Boolean(o[key]);
   }
 
   function render() {
@@ -456,7 +474,7 @@
       if (event.key === 'Escape') closeGuide();
       if (event.key === 'Enter' && document.activeElement === document.body) $('#guide-action').click();
     });
-    addEventListener('resize', placeThumb);
+    addEventListener('resize', () => ['fps', 'quality'].forEach(placeThumb));
     for (const name of ['visibilitychange', 'focus', 'blur']) addEventListener(name, rest);
     $('#guide').hidden = false;
     await refresh();

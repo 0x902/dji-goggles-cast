@@ -1,6 +1,7 @@
 """Draw the GoggleCast logo (the same shapes as goggle_cast/app/ui/icon.svg) into the app icons.
 
-Writes packaging/goggle-cast.ico, packaging/goggle-cast.icns, and docs/images/icon.png. Needs Pillow.
+Writes packaging/goggle-cast.ico, packaging/goggle-cast.icns, goggle_cast/app/ui/icon.ico (window and tray),
+and docs/images/icon.png. Needs Pillow.
 """
 import math
 from pathlib import Path
@@ -48,6 +49,7 @@ def main():
     image = logo()
     image.save(ROOT/'packaging'/'goggle-cast.ico', sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
     image.save(ROOT/'packaging'/'goggle-cast.icns')
+    image.save(ROOT/'goggle_cast'/'app'/'ui'/'icon.ico', sizes=[(s, s) for s in (16, 20, 24, 32, 48, 64, 256)])
     image.resize((256, 256), Image.LANCZOS).save(ROOT/'docs'/'images'/'icon.png')
     print('Wrote goggle-cast.ico, goggle-cast.icns, and docs/images/icon.png')
 

@@ -71,6 +71,8 @@ def main():
                     '--add-data', f"{ROOT/'goggle_cast'/'app'/'ui'};goggle_cast/app/ui",
                     # PyUSB loads its backends by name at run time
                     '--hidden-import', 'usb.backend.libusb0', '--hidden-import', 'usb.backend.libusb1',
+                    # pystray picks its Windows tray backend at run time
+                    '--hidden-import', 'pystray._win32',
                     '--distpath', str(dist), '--workpath', str(ROOT/'build'), '--specpath', str(ROOT/'build'),
                     str(ROOT/'scripts'/'goggle_cast_app.py')], check=True, cwd=ROOT)
     (app/'ffmpeg').mkdir(exist_ok=True)
