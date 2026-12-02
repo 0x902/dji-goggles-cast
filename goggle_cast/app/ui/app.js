@@ -94,7 +94,7 @@
   const untested = d => `Firmware build ${d.build} hasn't been tested with GoggleCast.`;
   const start = () => api.start().then(refresh), stop = () => api.stop().then(refresh);
 
-  // one drawing for every state: computer, cable, goggles
+  // one drawing of the goggles for every state; while streaming, the lenses show the screen
   function scene() {
     const id = `scene${++scenes}`;
     const desk = '<rect class="wall" width="200" height="126"/><rect class="win" x="16" y="14" width="104" height="70" rx="6"/>'
@@ -102,30 +102,21 @@
       + '<path class="line" d="M110 68h46M110 80h60"/><rect class="dock" x="60" y="110" width="80" height="10" rx="5"/>'
       + '<path class="cursor" d="M0 0v16l4.2-3.8 2.8 6.3 2.6-1.2-2.7-6.1H12z"/>';
     const holder = el('div');
-    holder.innerHTML = `<svg class="scene" viewBox="0 0 600 220" role="img">
+    holder.innerHTML = `<svg class="scene" viewBox="384 40 216 176" role="img">
       <defs>
-        <clipPath id="${id}-screen"><rect x="50" y="34" width="200" height="126" rx="5"/></clipPath>
         <clipPath id="${id}-left"><circle cx="451.2" cy="105.8" r="25.4"/></clipPath>
         <clipPath id="${id}-right"><circle cx="530.4" cy="105.8" r="25.4"/></clipPath>
       </defs>
-      <rect class="lid" x="40" y="24" width="220" height="146" rx="12"/>
-      <g clip-path="url(#${id}-screen)"><g transform="translate(50 34)">${desk}</g></g>
-      <rect class="base" x="16" y="172" width="268" height="12" rx="6"/>
-      <path class="cable" d="M284 178C340 178 340 112 384 112"/>
-      <circle class="pulse" r="4"/>
-      <rect class="plug" x="384" y="104" width="16" height="16" rx="4"/>
       <path class="visor" d="M398.4 92.6c0-19.8 13.2-33 33-33h118.8c19.8 0 33 13.2 33 33V119c0 23.1-16.5 39.6-39.6 39.6-13.2 0-23.1-6.6-29.7-16.5l-6.6-9.9a19.8 19.8 0 0 0-33 0l-6.6 9.9c-6.6 9.9-16.5 16.5-29.7 16.5-23.1 0-39.6-16.5-39.6-39.6z"/>
       <circle class="lens" cx="451.2" cy="105.8" r="26.4"/><circle class="lens" cx="530.4" cy="105.8" r="26.4"/>
       <g class="view" clip-path="url(#${id}-left)"><g transform="translate(409.2 79.3) scale(.42)">${desk}</g></g>
       <g class="view" clip-path="url(#${id}-right)"><g transform="translate(488.4 79.3) scale(.42)">${desk}</g></g>
       <circle cx="451.2" cy="105.8" r="26.4"/><circle cx="530.4" cy="105.8" r="26.4"/>
       <g class="tag"><rect x="401" y="178" width="180" height="30" rx="15"/><text x="491" y="198">More &gt; DJI Virtual Flight</text></g>
-      <g class="badge driver"><circle cx="258" cy="28" r="13"/><path d="M258 21v8M258 34.5v.2"/></g>
+      <g class="badge driver"><circle cx="584" cy="58" r="13"/><path d="M584 51v8M584 64.5v.2"/></g>
       <g class="badge fault"><circle cx="584" cy="58" r="13"/><path d="M584 51v8M584 64.5v.2"/></g>
     </svg>`;
-    const svg = holder.firstElementChild;
-    svg.style.setProperty('--len', `${$('.cable', svg).getTotalLength()}px`);
-    return svg;
+    return holder.firstElementChild;
   }
 
   function model(s) {
