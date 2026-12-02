@@ -27,6 +27,7 @@ GoggleCast is not made by or affiliated with DJI.
 4. On the goggles, open **More > DJI Virtual Flight** and wait for it to load.
 5. Open GoggleCast. After the guided setup, streaming starts by itself whenever the goggles are plugged in. Turn off **Start automatically** to start it yourself.
 
+- **Source:** stream a whole **Display**, or just one **Window**, such as your sim, so pop-ups and other apps never show in the goggles. GoggleCast remembers the program, waits for it to open, and finds its window again after a restart.
 - **Quality:** *Smooth* (100 fps, lowest delay), *Balanced* (75 fps), or *Sharp* (60 fps, most detail per frame). Fine-tune frame rate and bitrate under **Advanced**.
 - **Hotkey:** press **Ctrl+Alt+G** in any app, including your sim, to start or stop streaming.
 - **Tray:** closing the window keeps GoggleCast running in the system tray. Turn on **Start with Windows** and it's ready whenever you plug in the goggles. To quit, right-click the tray icon and select **Quit**.
@@ -66,6 +67,7 @@ The default is 1920x1080 at a 100 fps target. Press **Ctrl+C** to stop. Logs go 
 | `--bitrate-mbps` | `8`, `10`, `12`, `16`, `20`, `24`. On Windows, also `30`, `32`, and `40` |
 | `--display` | Monitor index, starting at `0` |
 | `--hide-cursor` | Hide the mouse pointer |
+| `--window` | Windows: stream one app window by program name, such as `Liftoff.exe` |
 | `--fill` | Windows: crop screens that aren't 16:9 to fill the goggles |
 | `--capture` | Windows: `gfxcapture` or `ddagrab`. macOS: `screencapturekit` or `avfoundation` |
 | `--encoder` | Windows: `nvenc` or `amf` |

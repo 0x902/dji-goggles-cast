@@ -16,7 +16,7 @@ import uuid
 import webbrowser
 
 from .. import __version__
-from .displays import list_displays
+from .displays import list_displays, list_windows, match_window
 from ..control import V1Stream
 from ..engine import CHOICES, MAX_FRAME_BYTES, NO_WINDOW, CastEngine, CastSettings, check_encoder, find_program
 from ..session import SIMULATOR_SILENT, ControlSession
@@ -39,7 +39,7 @@ CAPTURES = (('screencapturekit',) if MAC else ('gfxcapture', 'ddagrab'))
 TESTED_BUILDS = {'DJI Goggles 2': {'Dec 24 2024': '01.11.00.00', 'Feb 26 2025': '01.12.00.00',
                                    'Aug 11 2026': '01.14.00.00'}}
 # every stream option the window can change
-OPTIONS = tuple(f.name for f in fields(CastSettings) if f.name not in ('dll', 'ffmpeg', 'capture_fps', 'source_size'))
+OPTIONS = tuple(f.name for f in fields(CastSettings) if f.name not in ('dll', 'ffmpeg', 'capture_fps', 'source_size', 'window_hwnd'))
 # window options the app handles itself, with their defaults
 APP_OPTIONS = dict(auto_start=True)
 
@@ -147,9 +147,11 @@ def problem_code(message):
 
 class Desktop:
     """The object the window's JavaScript calls. Public methods return JSON-ready values."""
-    def __init__(self, *, settings_path=None, engine_factory=CastEngine, check=check_encoder, identify=identify):
+    def __init__(self, *, settings_path=None, engine_factory=CastEngine, check=check_encoder, identify=identify,
+                 windows=list_windows):
         self._settings_path = Path(settings_path or data_dir()/'settings.json')
         self._engine_factory, self._check, self._identify = engine_factory, check, identify
+        self._list_windows, self._windows = windows, []
         # the connected goggles: None before a look, False after a failed one, else what describe returns.
         # A stream's ready event also sets it, and a disconnect clears it
         self._device = None
@@ -184,9 +186,37 @@ class Desktop:
         return settings
 
     def _source_size(self, options):
-        """The chosen display's size in pixels, which fill needs to crop."""
-        display = next((d for d in self._displays if d['index'] == options.get('display_index')), None)
-        return (int(display['width']), int(display['height'])) if display else None
+        """The chosen display's or window's size in pixels, which fill needs to crop."""
+        if options.get('source') == 'window':
+            found = match_window(self._windows, options.get('window_exe'), options.get('window_title'))
+        else:
+            found = next((d for d in self._displays if d['index'] == options.get('display_index')), None)
+        return (int(found['width']), int(found['height'])) if found else None
+
+    def _window(self):
+        """The open window of the chosen program, looked up now, or None."""
+        self._windows = self._list_windows()
+        return match_window(self._windows, self._options.get('window_exe'), self._options.get('window_title'))
+
+    def _missing_window(self):
+        """A waiting message when window capture is chosen and that program has no window open, else None."""
+        if self._options.get('source') != 'window':
+            return None
+        exe = self._options.get('window_exe')
+        if not exe:
+            return 'Choose a window to stream under Source.'
+        if self._window():
+            return None
+        if self._app['auto_start']:
+            return f'Open {exe}. Streaming starts as soon as its window appears.'
+        return f'Open {exe}, then select Try again.'
+
+    def _code(self, message, default=None):
+        """Name a problem, treating any failure while the chosen window is gone as waiting for that window."""
+        missing = self._missing_window()
+        if missing:
+            return 'no_window', missing
+        return default or problem_code(message), message
 
     def _bitrates(self):
         """For each frame rate, the bitrates the engine accepts and the one it picks by default."""
@@ -242,6 +272,12 @@ class Desktop:
                 # unplugging, or power-cycling the goggles, clears the error so reconnecting tries again
                 self._state.update(phase='idle', problem=None)
             self._detached = False
+            waiting = (self._state['phase'] == 'error' and (self._state['problem'] or {}).get('code') == 'no_window'
+                       and not self._running())
+        if waiting and self._app['auto_start'] and self._window():
+            # the program has opened its window, so let auto-start try again
+            with self._lock:
+                self._state.update(phase='idle', problem=None)
         self._auto_start(checks)
         return checks
 
@@ -266,15 +302,18 @@ class Desktop:
         state['device'] = self._device or None
         if not self._running() or not self._displays:
             self._displays = list_displays()
+            if self._options.get('source') == 'window' or not self._windows:
+                self._windows = self._list_windows()
             if self._displays and self._options['display_index'] not in {d['index'] for d in self._displays}:
                 # the saved display is gone, so fall back to the main one
                 self._options['display_index'] = next((d['index'] for d in self._displays if d['primary']), 0)
         return dict(app=dict(name=APP_NAME, full_name=FULL_NAME, version=__version__, platform=sys.platform,
                              author=AUTHOR, email=SUPPORT_EMAIL),
                     checks=checks, displays=self._displays,
+                    windows=[{k: w[k] for k in ('exe', 'title', 'width', 'height')} for w in self._windows],
                     options=dict(self._options, **self._app, start_with_windows=WINDOWS and tray.starts_with_windows()),
                     hotkey=tray.HOTKEY if WINDOWS else None,
-                    choices=dict(fps=CHOICES['fps'], capture=CAPTURES, preset=CHOICES['preset'],
+                    choices=dict(source=CHOICES['source'], fps=CHOICES['fps'], capture=CAPTURES, preset=CHOICES['preset'],
                                  keyframe_seconds=CHOICES['keyframe_seconds'], h264_profile=CHOICES['h264_profile'],
                                  usb_write_size=CHOICES['usb_write_size'], bitrates=self._bitrates()),
                     frame_limit=MAX_FRAME_BYTES, onboarded=self._onboarded, **state)
@@ -329,7 +368,16 @@ class Desktop:
                     return dict(ok=False)
             if not self._displays:
                 self._displays = list_displays()
+            window = None
+            if self._options.get('source') == 'window':
+                missing = self._missing_window()
+                if missing:
+                    self._state.update(phase='error', problem=dict(code='no_window', message=missing))
+                    return dict(ok=False)
+                window = self._window()
             settings = self._settings({})
+            if window:
+                settings = replace(settings, window_hwnd=window['hwnd'])
             log = data_dir()/'logs'/f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
             self._stop.clear()
             self._state.update(phase='checking', problem=None, stats=None, oversize=0, log=str(log))
@@ -343,8 +391,9 @@ class Desktop:
         return dict(ok=True)
 
     def _fail(self, message):
+        code, message = self._code(message)
         with self._lock:
-            self._state.update(phase='error', problem=dict(code=problem_code(message), message=message))
+            self._state.update(phase='error', problem=dict(code=code, message=message))
 
     def _run(self, settings, log):
         try:
@@ -362,8 +411,9 @@ class Desktop:
                     self._ffmpeg = other
                     self._ffmpegs = [other, *[f for f in self._ffmpegs if f != other]]
             if problem:
+                code, problem = self._code(problem, 'encoder')
                 with self._lock:
-                    self._state.update(phase='error', problem=dict(code='encoder', message=problem))
+                    self._state.update(phase='error', problem=dict(code=code, message=problem))
                 return
             if not self._stop.is_set():
                 self._engine_factory(settings, log, on_event=self._event, stop_event=self._stop).run()
@@ -376,6 +426,8 @@ class Desktop:
 
     def _event(self, row):
         event = row['event']
+        # name an error before taking the lock, since checking for the chosen window lists the open windows
+        named = self._code(row['message']) if event == 'error' else None
         with self._lock:
             state = self._state
             if event == 'waiting':
@@ -392,7 +444,7 @@ class Desktop:
             elif event == 'oversize_frame':
                 state['oversize'] += 1
             elif event == 'error':
-                state.update(phase='error', problem=dict(code=problem_code(row['message']), message=row['message']))
+                state.update(phase='error', problem=dict(code=named[0], message=named[1]))
 
     def diagnostics(self):
         """Copy a plain-text report to the clipboard and return it."""

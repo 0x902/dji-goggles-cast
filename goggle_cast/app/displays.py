@@ -54,6 +54,94 @@ def list_displays():
     return displays
 
 
+def list_windows():
+    """Return the app windows a person could stream: dicts of hwnd, exe, title, width, and height.
+
+    Sizes are the client area in physical pixels. Skips hidden, tool, owned, cloaked, and tiny windows,
+    and this app's own window. Windows only; elsewhere the list is empty.
+    """
+    if sys.platform != 'win32':
+        return []
+    import os
+    from ctypes import wintypes as W
+    user32, kernel32 = C.WinDLL('user32'), C.WinDLL('kernel32')
+    dwm = C.WinDLL('dwmapi')
+    callback = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    user32.EnumWindows.argtypes = [callback, W.LPARAM]
+    user32.GetWindowTextLengthW.argtypes = [W.HWND]
+    user32.GetWindowTextW.argtypes = [W.HWND, W.LPWSTR, C.c_int]
+    user32.IsWindowVisible.argtypes = [W.HWND]
+    user32.GetWindow.argtypes, user32.GetWindow.restype = [W.HWND, W.UINT], W.HWND
+    user32.GetWindowLongW.argtypes = [W.HWND, C.c_int]
+    user32.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+    user32.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    dwm.DwmGetWindowAttribute.argtypes = [W.HWND, W.DWORD, C.c_void_p, W.DWORD]
+    kernel32.OpenProcess.restype = W.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
+    own, found = os.getpid(), []
+
+    def exe_of(pid):
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            size, path = W.DWORD(1024), C.create_unicode_buffer(1024)
+            ok = kernel32.QueryFullProcessImageNameW(handle, 0, path, C.byref(size))
+            return path.value.replace('/', '\\').rsplit('\\', 1)[-1] if ok else None
+        finally:
+            kernel32.CloseHandle(handle)
+
+    def visit(hwnd, _param):
+        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):  # GW_OWNER: dialogs and pop-ups
+            return True
+        if user32.GetWindowLongW(hwnd, -20) & 0x80:  # GWL_EXSTYLE has WS_EX_TOOLWINDOW
+            return True
+        cloaked = W.DWORD()
+        if not dwm.DwmGetWindowAttribute(hwnd, 14, C.byref(cloaked), 4) and cloaked.value:  # DWMWA_CLOAKED
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if not length:
+            return True
+        title = C.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title, length + 1)
+        rect = W.RECT()
+        user32.GetClientRect(hwnd, C.byref(rect))
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        pid = W.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
+        if width < 160 or height < 120 or pid.value == own:
+            return True
+        exe = exe_of(pid.value)
+        if exe:
+            found.append(dict(hwnd=int(hwnd), exe=exe, title=title.value, width=width, height=height))
+        return True
+
+    # measure in physical pixels, whatever DPI awareness the rest of the app runs with
+    previous = None
+    try:
+        user32.SetThreadDpiAwarenessContext.restype = C.c_void_p
+        user32.SetThreadDpiAwarenessContext.argtypes = [C.c_void_p]
+        previous = user32.SetThreadDpiAwarenessContext(C.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except AttributeError:
+        pass
+    try:
+        user32.EnumWindows(callback(visit), 0)
+    finally:
+        if previous:
+            user32.SetThreadDpiAwarenessContext(C.c_void_p(previous))
+    return found
+
+
+def match_window(windows, exe, title=None):
+    """The window to stream for a saved choice: same program and title, else the program's largest window."""
+    if not exe:
+        return None
+    same = [w for w in windows if w['exe'].lower() == exe.lower()]
+    exact = [w for w in same if title and w['title'] == title]
+    pool = exact or same
+    return max(pool, key=lambda w: w['width'] * w['height']) if pool else None
+
+
 def _mac_displays():
     """CGGetActiveDisplayList order, main display first, which the capture helper's --display follows."""
     class Rect(C.Structure):

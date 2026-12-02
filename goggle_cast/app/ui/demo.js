@@ -23,10 +23,15 @@
       ffmpeg: { needed: !mac, ok: true },
       attached: !['unplugged', 'fresh'].includes(frozen) },
     displays,
+    windows: params.has('nogame') ? [] : [
+      { exe: 'Liftoff.exe', title: 'Liftoff', width: 1920, height: 1080 },
+      { exe: 'chrome.exe', title: 'GoggleCast - Google Chrome', width: 1920, height: 1152 },
+    ],
     options: { fps: 100, bitrate_mbps: null, capture: 'gfxcapture', display_index: 0, show_cursor: true, preset: 'p1',
       keyframe_seconds: 3, low_latency: true, usb_write_size: 16384, h264_profile: 'high', adaptive_quant: false,
-      fill: false, auto_start: true, start_with_windows: false },
-    choices: { fps: [60, 75, 90, 100], capture: ['gfxcapture', 'ddagrab'], preset: ['p1', 'p4'], keyframe_seconds: [1, 3],
+      fill: false, auto_start: true, start_with_windows: false, source: params.get('source') || 'display',
+      window_exe: 'Liftoff.exe', window_title: 'Liftoff' },
+    choices: { source: ['display', 'window'], fps: [60, 75, 90, 100], capture: ['gfxcapture', 'ddagrab'], preset: ['p1', 'p4'], keyframe_seconds: [1, 3],
       h264_profile: ['baseline', 'high'], usb_write_size: [2048, 16384], bitrates },
     frame_limit: 56000, hotkey: mac ? null : 'Ctrl+Alt+G', phase: 'idle', problem: null, device: ['unplugged', 'fresh', 'nodriver', 'noscreen'].includes(frozen) ? null : device,
     stats: null, oversize: 0, log: null,
@@ -50,6 +55,7 @@
   if (frozen === 'fresh') setTimeout(() => { state.checks.attached = true; state.device = device; }, 9000);
   else if (frozen === 'streaming') stream();
   else if (frozen === 'waiting') Object.assign(state, { phase: 'waiting', problem: { code: 'virtual_flight', message: '' } });
+  else if (frozen === 'nowindow') Object.assign(state, { phase: 'error', problem: { code: 'no_window', message: 'Open Liftoff.exe. Streaming starts as soon as its window appears.' } });
   else if (frozen === 'noreply') Object.assign(state, { phase: 'waiting', problem: { code: 'no_reply', message: 'Control handshake timed out' } });
   else if (frozen === 'error') Object.assign(state, { phase: 'error', device, problem: { code: 'rejected', message: 'Goggles rejected 0b/1a: d6' } });
 

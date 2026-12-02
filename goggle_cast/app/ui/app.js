@@ -11,7 +11,11 @@
   // each preset is a frame rate with the highest bitrate tested at that rate
   const PRESETS = { smooth: { label: 'Smooth', fps: 100 }, balanced: { label: 'Balanced', fps: 75 }, sharp: { label: 'Sharp', fps: 60 } };
   const BASIC = [
-    { key: 'display_index', label: 'Display', kind: 'display' },
+    { key: 'source', label: 'Source', kind: 'segment', windows: true,
+      info: 'Display sends a whole screen. Window sends one app, such as your sim, so pop-ups and other apps never show in the goggles.' },
+    { key: 'display_index', label: 'Display', kind: 'display', source: 'display' },
+    { key: 'window', label: 'Window', kind: 'window', windows: true, source: 'window',
+      info: 'The app to stream. GoggleCast remembers the program, so it finds the window again when you restart the game.' },
     { key: 'quality', label: 'Quality', kind: 'segment',
       info: 'Smooth sends 100 frames a second for the lowest delay. Sharp sends 60 with more detail in each frame. Balanced is in between. Fine-tune under Advanced.' },
     { key: 'show_cursor', label: 'Mouse pointer', kind: 'switch' },
@@ -24,7 +28,7 @@
   ];
   // the other engine options keep their tested defaults
   const ADVANCED = [
-    { key: 'capture', label: 'Capture method', kind: 'select', windows: true,
+    { key: 'capture', label: 'Capture method', kind: 'select', windows: true, source: 'display',
       info: 'Windows Graphics Capture scales the picture on the GPU. Desktop Duplication scales it on the CPU. Try it if screen capture fails.' },
     { key: 'fps', label: 'Frame rate', kind: 'segment',
       info: 'Frames sent to the goggles each second. At the same bitrate, a higher frame rate leaves less data for each frame.' },
@@ -41,6 +45,7 @@
     no_reply: ['The goggles stopped answering', 'Turn the goggles off and on, reconnect the cable, and open More > DJI Virtual Flight. GoggleCast keeps trying.'],
     oversize: ['Frames are too large for the goggles', 'Select a lower bitrate, and then start streaming.'],
     no_video: ['The display stopped sending frames', 'Check that the display is on, and then start streaming.'],
+    no_window: ['Waiting for your window', null],
     encoder: ['Screen capture failed', null],
     other: ['Streaming stopped', null],
   };
@@ -140,11 +145,14 @@
     } else if (fault) {
       headline = fault[0];
       subline = fault[1] || problem.message.split('\n')[0];
-      look = failed ? 'error' : cableFault ? 'unplugged' : 'waiting';
+      if (problem.code === 'no_video' && o.source === 'window') {
+        [headline, subline] = ['The window stopped sending frames', 'Restore the window if it’s minimized, and then start streaming.'];
+      }
+      look = problem.code === 'no_window' ? 'window' : failed ? 'error' : cableFault ? 'unplugged' : 'waiting';
       action = failed ? { ...action, label: 'Try again' } : { label: 'Stop', kind: 'stop', run: stop };
     } else if (live) {
       [headline, look] = [`Streaming to ${s.device ? s.device.model : 'the goggles'}`, 'streaming'];
-      subline = `1920 × 1080 at ${o.fps} fps and ${bitrate} Mbps${o.fill ? ', filled' : ''}.`
+      subline = `${o.source === 'window' && o.window_exe ? `${o.window_exe} at ` : ''}1920 × 1080, ${o.fps} fps, ${bitrate} Mbps${o.fill ? ', filled' : ''}.`
         + (s.hotkey ? ` Press ${s.hotkey} to stop.` : '');
       action = { label: 'Stop', kind: 'stop', run: stop };
     } else if (active(s)) {
@@ -224,6 +232,13 @@
         input.setAttribute('aria-label', row.label);
         input.onchange = () => setOptions({ [row.key]: input.checked });
         control = el('label', { className: 'switch' }, input, el('span', { className: 'track' }));
+      } else if (row.kind === 'window') {
+        control = el('select', { id: 'opt-window' });
+        control.setAttribute('aria-label', row.label);
+        control.onchange = () => {
+          const [exe, title] = control.value.split('\t');
+          setOptions({ window_exe: exe || null, window_title: title || null });
+        };
       } else if (row.kind === 'segment') {
         control = el('div', { className: 'segmented', role: 'radiogroup' });
         control.setAttribute('aria-label', row.label);
@@ -233,6 +248,7 @@
       controls[row.key] = control;
       const node = el('div', { className: 'row' }, label, control);
       if (row.windows) node.dataset.windows = '';
+      if (row.source) node.dataset.source = row.source;
       target.append(node);
     }
   }
@@ -243,6 +259,22 @@
       node.replaceChildren(...values.map(value => el('option', { value: value ?? '', text: labels[value ?? ''] ?? String(value) })));
     });
     if (document.activeElement !== node) node.value = current ?? '';
+  }
+
+  // the open windows, plus the saved choice when its program isn't running
+  function windowPicker(s) {
+    const o = s.options, node = controls.window, key = w => `${w.exe}\t${w.title}`;
+    const items = s.windows.map(w => [key(w), `${w.title.length > 38 ? `${w.title.slice(0, 37)}…` : w.title} · ${w.exe}`]);
+    const open = s.windows.find(w => o.window_exe && w.exe.toLowerCase() === o.window_exe.toLowerCase()
+      && (w.title === o.window_title || !s.windows.some(x => key(x) === `${o.window_exe}\t${o.window_title}`)));
+    let current = open ? key(open) : '';
+    if (o.window_exe && !open) {
+      current = `${o.window_exe}\t${o.window_title || ''}`;
+      items.unshift([current, `${o.window_exe} (not open)`]);
+    }
+    if (!o.window_exe) items.unshift(['', items.length ? 'Choose a window' : 'No windows open']);
+    once('window-options', items, () => node.replaceChildren(...items.map(([value, label]) => el('option', { value, text: label }))));
+    if (document.activeElement !== node) node.value = current;
   }
 
   // a row of choices with a sliding highlight; items are [value, label] pairs
@@ -272,6 +304,7 @@
   function paint(s, m) {
     const o = s.options;
     document.body.dataset.phase = s.phase;
+    document.body.dataset.problem = (s.problem && s.problem.code) || '';
     $('#headline').textContent = m.headline;
     $('#subline').textContent = m.subline || '';
     once('stats', m.stats, () => $('#stats').replaceChildren(...m.stats.map(([value, label, warn]) =>
@@ -301,7 +334,12 @@
     const locked = active(s);
     $('#options').disabled = locked;
     $('#locked').hidden = !locked;
-    for (const node of $$('[data-windows]')) node.hidden = s.app.platform !== 'win32';
+    const win32 = s.app.platform === 'win32';
+    for (const node of $$('[data-windows], [data-source]')) {
+      node.hidden = (node.dataset.windows !== undefined && !win32) || (node.dataset.source && node.dataset.source !== o.source);
+    }
+    segment('source', [['display', 'Display'], ['window', 'Window']], o.source, source => setOptions({ source }));
+    windowPicker(s);
     once('display-row', s.displays.length, () => {
       const row = controls.display_index;
       row.className = s.displays.length > 1 ? 'thumbs' : 'row-value';
@@ -465,7 +503,7 @@
       if (event.key === 'Escape') closeGuide();
       if (event.key === 'Enter' && document.activeElement === document.body) $('#guide-action').click();
     });
-    addEventListener('resize', () => ['fps', 'quality'].forEach(placeThumb));
+    addEventListener('resize', () => ['source', 'fps', 'quality'].forEach(placeThumb));
     for (const name of ['visibilitychange', 'focus', 'blur']) addEventListener(name, rest);
     $('#guide').hidden = false;
     await refresh();

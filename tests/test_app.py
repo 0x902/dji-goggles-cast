@@ -34,6 +34,7 @@ class AppTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.settings_path = Path(self.folder.name)/'settings.json'
+        self.windows = []  # the open app windows the tests pretend to have
         # two displays on every test host, so a saved second display stays valid
         two = [dict(index=i, name=f'Display {i+1}', x=1920*i, y=0, width=1920, height=1080, hz=60, primary=not i) for i in range(2)]
         for name, value in (('data_dir', lambda: Path(self.folder.name)), ('goggles_attached', lambda: True),
@@ -44,7 +45,8 @@ class AppTests(unittest.TestCase):
 
     def app(self, events=(), check=lambda settings: None, checks=READY):
         engine = type('Engine', (FakeEngine,), dict(events=events))
-        app = Desktop(settings_path=self.settings_path, engine_factory=engine, check=check, identify=lambda: None)
+        app = Desktop(settings_path=self.settings_path, engine_factory=engine, check=check, identify=lambda: None,
+                      windows=lambda: self.windows)
         app._preflight = lambda: checks
         app._app['auto_start'] = False  # tests that want it switch it on
         self.addCleanup(lambda: (app.stop(), app._thread and app._thread.join(5)))
@@ -271,6 +273,59 @@ class AppTests(unittest.TestCase):
             self.assertIn('error', app.set_options(dict(start_with_windows='on')))
         with mock.patch.object(backend, 'WINDOWS', False):
             self.assertIn('error', app.set_options(dict(start_with_windows=True)))
+
+    def test_window_capture_waits_for_the_program_then_streams_its_window(self):
+        started = []
+
+        class Engine(FakeEngine):
+            events = [dict(event='streaming')]
+
+            def __init__(self, settings, log, **kwargs):
+                started.append(settings)
+                super().__init__(settings, log, **kwargs)
+        app = Desktop(settings_path=self.settings_path, engine_factory=Engine, check=lambda s: None,
+                      identify=lambda: None, windows=lambda: self.windows)
+        app._preflight = lambda: READY
+        self.addCleanup(lambda: (app.stop(), app._thread and app._thread.join(5)))
+        app.finish_setup()
+        self.assertEqual(app.set_options(dict(capture='gfxcapture', source='window', window_exe='Liftoff.exe',
+                                              window_title='Liftoff', fill=True)), dict(ok=True))
+        # the game isn't running yet: waiting, not a failure
+        snap = app.snapshot()
+        self.assertEqual((snap['phase'], snap['problem']['code']), ('error', 'no_window'))
+        self.assertIn('Open Liftoff.exe', snap['problem']['message'])
+        # the game opens: auto-start picks it up, by its current window
+        self.windows = [dict(hwnd=77, exe='liftoff.exe', title='Liftoff', width=1920, height=1200),
+                        dict(hwnd=88, exe='chrome.exe', title='Chrome', width=800, height=600)]
+        app.snapshot()
+        self.wait_for(app, 'streaming')
+        self.assertEqual((started[0].window_hwnd, started[0].source_size), (77, (1920, 1200)))
+        self.assertEqual([w['exe'] for w in app.snapshot()['windows']], ['liftoff.exe', 'chrome.exe'])
+        self.assertNotIn('window_hwnd', app._options)  # a handle is never saved
+
+    def test_closing_the_window_mid_stream_waits_for_it_again(self):
+        test = self
+
+        class Engine(FakeEngine):
+            def run(self):
+                test.windows = []  # the game closes, and capture ends
+                self.on_event(dict(event='error', message='Capture ended. See encoder.log'))
+        app = Desktop(settings_path=self.settings_path, engine_factory=Engine, check=lambda s: None,
+                      identify=lambda: None, windows=lambda: self.windows)
+        app._preflight = lambda: READY
+        app._app['auto_start'] = False
+        app.set_options(dict(capture='gfxcapture', source='window', window_exe='Liftoff.exe'))
+        self.windows = [dict(hwnd=5, exe='Liftoff.exe', title='Liftoff', width=1920, height=1080)]
+        app.start()
+        app._thread.join(5)
+        problem = app.snapshot()['problem']
+        self.assertEqual((problem['code'], problem['message']), ('no_window', 'Open Liftoff.exe, then select Try again.'))
+
+    def test_window_capture_needs_a_chosen_window(self):
+        app = self.app()
+        app.set_options(dict(capture='gfxcapture', source='window'))
+        self.assertEqual(app.start(), dict(ok=False))
+        self.assertIn('Choose a window', app.snapshot()['problem']['message'])
 
     @unittest.skipIf(sys.platform == 'darwin', 'Windows encoders')
     def test_amd_machines_default_to_amf(self):

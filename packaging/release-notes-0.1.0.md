@@ -17,6 +17,7 @@ The installer isn't code-signed yet, so Windows SmartScreen may say "Windows pro
 ## Features
 
 - **Starts by itself:** plug in the goggles and streaming begins.
+- **Display or window:** stream a whole screen, or just your sim's window so pop-ups never reach the goggles.
 - **Quality presets:** Smooth (100 fps, lowest delay), Balanced (75 fps), or Sharp (60 fps, most detail).
 - **Fill goggles:** removes black bars on screens that aren't 16:9, such as 1920 × 1200.
 - **Hotkey:** press **Ctrl+Alt+G** to start or stop streaming, even inside your sim.

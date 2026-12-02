@@ -91,7 +91,7 @@ body[data-phase="streaming"] .stage { border-color: #c6ff3d55; box-shadow: 0 0 0
 #action { grid-row: 4; }
 .checks { grid-row: 6; }
 h1 { font: 600 22px/1.15 var(--display); letter-spacing: .005em; text-wrap: balance; }
-body[data-phase="error"] h1 { color: #ff8692; }
+body[data-phase="error"]:not([data-problem="no_window"]) h1 { color: #ff8692; }
 #subline { margin: 6px auto 0; max-width: 44ch; color: var(--ink-2); font-size: 13px; min-height: 36px; text-wrap: pretty; }
 .notice { margin: 6px auto 0; max-width: 46ch; color: var(--warn); font-size: 13px; text-wrap: pretty; }
 .notice:empty { display: none; }
@@ -225,7 +225,7 @@ select option { background: var(--raised); color: var(--ink); }
 .scene[data-state="error"] .visor { stroke: #ff4d5e99; }
 .scene[data-state="waiting"] .tag rect { fill: var(--accent-soft); }
 .scene[data-state="waiting"] .tag text { fill: var(--accent); }
-.scene[data-state="waiting"] .lens { animation: breathe 1.8s ease-in-out infinite; }
+.scene:is([data-state="waiting"], [data-state="window"]) .lens { animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { fill: #1f2a1a; } }
 .scene:is([data-state="streaming"], [data-state="welcome"]) .view { opacity: 1; }
 .scene:is([data-state="streaming"], [data-state="welcome"]) .visor { stroke: var(--accent); }

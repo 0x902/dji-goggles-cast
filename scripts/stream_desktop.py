@@ -84,6 +84,8 @@ def main():
                         default=CastSettings.display_index,
                         help='Zero-based monitor index')
     parser.add_argument('--hide-cursor', dest='show_cursor', action='store_false')
+    parser.add_argument('--window', metavar='PROGRAM', dest='window_exe',
+                        help='Windows only: stream one app window instead of a display, by program name, such as Liftoff.exe')
     parser.add_argument('--fill', action='store_true',
                         help='Windows only: crop screens that are not 16:9, such as 1920x1200, to fill the goggles')
     parser.add_argument('--encoder', choices=CHOICES['encoder'], default=CastSettings.encoder,
@@ -150,8 +152,16 @@ def main():
         elif event in ('connected', 'stopped'):
             print(event.capitalize(), flush=True)
 
-    args.source_size = None
-    if args.fill:
+    args.source_size = args.window_hwnd = args.window_title = None
+    args.source = 'window' if args.window_exe else 'display'
+    if args.window_exe:
+        from goggle_cast.app.displays import list_windows, match_window
+        window = match_window(list_windows(), args.window_exe)
+        if not window:
+            parser.error(f'No open window belongs to {args.window_exe}. Start it first')
+        args.window_hwnd, args.capture = window['hwnd'], 'gfxcapture'
+        args.source_size = (window['width'], window['height'])
+    elif args.fill:
         from goggle_cast.app.displays import list_displays
         display = next((d for d in list_displays() if d['index'] == args.display_index), None)
         args.source_size = (int(display['width']), int(display['height'])) if display else None

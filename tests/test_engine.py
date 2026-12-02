@@ -241,6 +241,24 @@ class EngineTests(unittest.TestCase):
         self.assertIn('crop=1920:1080', chain)
         self.assertNotIn('pad=', chain)
 
+    def test_window_source_captures_one_window_by_handle(self):
+        settings = self.settings(capture='gfxcapture', encoder='nvenc', source='window', window_exe='Liftoff.exe',
+                                 window_hwnd=0x1234)
+        command = encoder_command(settings)
+        source = command[command.index('-i')+1]
+        self.assertTrue(source.startswith('gfxcapture=hwnd=4660:'))
+        self.assertNotIn('monitor_idx', source)
+        # Desktop Duplication captures displays only, so a window always uses Graphics Capture
+        self.assertEqual(self.settings(capture='ddagrab', encoder='amf', source='window').capture, 'gfxcapture')
+        with self.assertRaisesRegex(ValueError, 'No window to capture'):
+            encoder_command(self.settings(capture='gfxcapture', encoder='nvenc', source='window'))
+        with self.assertRaisesRegex(ValueError, 'Window capture needs'):
+            self.settings(capture='screencapturekit', source='window')
+        with self.assertRaisesRegex(ValueError, 'Unsupported source'):
+            self.settings(source='tab')
+        with self.assertRaisesRegex(ValueError, 'Window handle'):
+            self.settings(capture='gfxcapture', source='window', window_hwnd=-1)
+
     def test_fill_needs_windows_capture_and_a_valid_size(self):
         with self.assertRaisesRegex(ValueError, 'Fill needs Windows capture'):
             self.settings(capture='screencapturekit', fill=True)

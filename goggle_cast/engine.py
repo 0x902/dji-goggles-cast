@@ -26,7 +26,7 @@ WIDTH, HEIGHT = 1920, 1080
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # winget adds this folder to PATH, but terminals opened before the install miss it
 WINGET_LINKS = Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
-CHOICES = dict(fps=(60, 75, 90, 100), bitrate_mbps=(8, 10, 12, 16, 20, 24, 30, 32, 40),
+CHOICES = dict(source=('display', 'window'), fps=(60, 75, 90, 100), bitrate_mbps=(8, 10, 12, 16, 20, 24, 30, 32, 40),
                capture=('gfxcapture', 'ddagrab', 'avfoundation', 'screencapturekit'), preset=('p1', 'p4'),
                encoder=('nvenc', 'amf'),
                keyframe_seconds=(1, 3), h264_profile=('baseline', 'high'), usb_write_size=USB_WRITE_SIZES)
@@ -82,8 +82,15 @@ class CastSettings:
     encoder: str | None = None
     # crop screens that aren't 16:9 so the picture fills the goggles instead of showing black bars
     fill: bool = False
-    # the captured display's (width, height) in physical pixels; Graphics Capture needs it to crop for fill
+    # the captured display's or window's (width, height) in physical pixels; Graphics Capture needs it to crop for fill
     source_size: tuple | None = None
+    # capture one display, or one app's window (Windows Graphics Capture only)
+    source: str = 'display'
+    # the chosen window's program, such as 'Liftoff.exe', and its title when it was chosen
+    window_exe: str | None = None
+    window_title: str | None = None
+    # the window to capture now; the app looks it up when streaming starts, since it changes when the program restarts
+    window_hwnd: int | None = None
 
     @property
     def windows(self):
@@ -96,6 +103,9 @@ class CastSettings:
                                if self.capture in (None, *WINDOWS_CAPTURES) else 'nvenc')
         if self.capture is None:
             object.__setattr__(self, 'capture', 'ddagrab' if self.encoder == 'amf' else 'gfxcapture')
+        if self.source == 'window' and self.capture == 'ddagrab':
+            # Desktop Duplication captures whole displays only
+            object.__setattr__(self, 'capture', 'gfxcapture')
 
         def check(name):
             value, choices = getattr(self, name), CHOICES[name]
@@ -116,6 +126,13 @@ class CastSettings:
             raise ValueError('Adaptive quantization needs a Windows encoder (NVENC or AMF)')
         if self.fill and not self.windows:
             raise ValueError('Fill needs Windows capture (Graphics Capture or Desktop Duplication)')
+        if self.source == 'window' and self.capture != 'gfxcapture':
+            raise ValueError('Window capture needs Windows Graphics Capture')
+        for name in ('window_exe', 'window_title'):
+            if getattr(self, name) is not None and type(getattr(self, name)) is not str:
+                raise ValueError(f'{name} must be text')
+        if self.window_hwnd is not None and (type(self.window_hwnd) is not int or self.window_hwnd <= 0):
+            raise ValueError('Window handle must be a positive integer')
         if self.source_size is not None:
             size = tuple(self.source_size)
             if len(size) != 2 or not all(type(v) is int and v > 0 for v in size):
@@ -181,7 +198,13 @@ def encoder_command(settings, frames=0):
                     '-bsf:v', 'h264_metadata=aud=insert']
     else:
         if settings.capture == 'gfxcapture':
-            source = (f'gfxcapture=monitor_idx={settings.display_index}:max_framerate={settings.capture_fps}'
+            if settings.source == 'window':
+                if not settings.window_hwnd:
+                    raise ValueError('No window to capture. Choose one, and make sure it is open')
+                target = f'hwnd={settings.window_hwnd}'
+            else:
+                target = f'monitor_idx={settings.display_index}'
+            source = (f'gfxcapture={target}:max_framerate={settings.capture_fps}'
                       f':width={WIDTH}:height={HEIGHT}:resize_mode=scale_aspect:scale_mode=bicubic'
                       f':capture_cursor={int(settings.show_cursor)}')
             if settings.fill and settings.source_size:
