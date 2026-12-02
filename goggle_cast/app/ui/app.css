@@ -112,10 +112,11 @@ body[data-phase="error"] h1 { color: #ff8692; }
 .button:hover { background: #2a3442; }
 .button:active { transform: scale(.97); transition-duration: .08s; }
 .button.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1px #c6ff3d, 0 8px 26px -8px #c6ff3d99; }
-.button.primary:hover { background: var(--accent-down); box-shadow: 0 0 0 1px var(--accent-down), 0 10px 32px -6px #c6ff3db3; }
+.button.primary:hover { background: var(--accent-down); color: var(--on-accent); box-shadow: 0 0 0 1px var(--accent-down), 0 10px 32px -6px #c6ff3db3; }
 .button[data-kind="stop"] { background: transparent; color: #ff8692; border-color: #ff4d5e66; box-shadow: none; }
 .button[data-kind="stop"]:hover { background: #ff4d5e1a; border-color: var(--bad); }
-.button:disabled { background: var(--fill); color: #ffffff4d; border-color: transparent; box-shadow: none; cursor: default; transform: none; }
+/* a button that can't be clicked stays grey, even under the pointer */
+.button:disabled, .button.primary:disabled:hover, .button[data-kind="stop"]:disabled:hover { background: var(--fill); color: #ffffff59; border-color: transparent; box-shadow: none; cursor: default; transform: none; }
 #action { margin: 12px 0 0; }
 
 .checks { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: calc(100% + 40px); border-top: 1px solid var(--hair); background: #0a0d1280; }
@@ -159,7 +160,8 @@ body[data-phase="error"] h1 { color: #ff8692; }
 .segmented label { position: relative; cursor: pointer; }
 .segmented input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .segmented label span { display: block; min-width: 46px; padding: 5px 10px; text-align: center; border-radius: 6px; font: 600 13px var(--mono); color: var(--ink-2); transition: color .25s; }
-.segmented input:checked + span { color: var(--on-accent); }
+.segmented input:checked + span, .segmented label:hover input:checked + span { color: var(--on-accent); }
+.segmented label:hover input:not(:checked) + span { color: var(--ink); }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); }
 select {
   appearance: none; height: 30px; max-width: 230px; padding: 0 30px 0 11px; border: 1px solid var(--hair-2); border-radius: 8px; font-size: 13px; cursor: pointer; color: var(--ink);
